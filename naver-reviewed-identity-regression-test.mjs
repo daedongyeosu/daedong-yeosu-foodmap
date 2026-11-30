@@ -41,6 +41,11 @@ audits.set(fixture.id,{status:'verified',place_id:'123',source_url:'',identity_g
 assert.equal(rc3VerifiedPhysicalMap(fixture)?.url,'https://map.naver.com/p/entry/place/123');
 for(const changed of [{address:'전남 여수시 도원로 2 1층'},{name:'다른 가게'},{naverMap:'https://naver.me/changed'}])assert.equal(rc3VerifiedPhysicalMap({...fixture,...changed,__verifiedPhysicalMapSource:fixture.id}),null);
 assert.equal(rc2MapIdentityFingerprint({...fixture,address:'전남광주 여수시 도원로 1 1층'}),rc2MapIdentityFingerprint(fixture));
+const rinChina = {id: 'b89fe40efdb1a364', name: '린차이나',
+ address: '여수시 여서로 129 (문수동)', naverMap: 'https://map.naver.com/p/entry/place/1531309409'};
+assert.equal(rc3VerifiedPhysicalMap(rinChina)?.url,rinChina.naverMap);
+assert.equal(rc3VerifiedPhysicalMap({...rinChina,naverMap:'https://map.naver.com/p/entry/place/999'}),null);
+assert.equal(rc3VerifiedPhysicalMap({...rinChina,address:'여수시 여서로 128 (문수동)'}),null);
 const tudari = {id: '99465fbf6ad47954', name: '투다리 부영6차풍성점',
  address: '전라남도 여수시 여서1로 32 4동 1층 8호(여서동)', naverMap: 'https://map.naver.com/p/entry/place/33920107'};
 assert.equal(rc3VerifiedPhysicalMap(tudari)?.url,tudari.naverMap);

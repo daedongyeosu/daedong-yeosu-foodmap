@@ -42,7 +42,17 @@ try {
 
   const total = Number.parseInt(await page.locator('[data-menu-result-count]').innerText(), 10);
   report.total = total;
-  await check(total === 21, `우사골설렁탕 메뉴를 중복 없는 21개로 표시: ${total}`);
+  const renderStatus = page.locator('[data-menu-render-status]');
+  await renderStatus.evaluate(element => {
+    if (!element.hidden) element.scrollIntoView({block: 'end'});
+  });
+  await renderStatus.waitFor({state: 'hidden'});
+  const allMenuNames = await page.locator('[data-menu-card] h3').allTextContents();
+  report.allMenuNames = allMenuNames;
+  const uniqueNames = new Set(allMenuNames.map(name => name.normalize('NFKC').replace(/\s+/g, '')));
+  await check(total === 23 && allMenuNames.length === total && uniqueNames.size === total,
+    `우사골설렁탕의 현재 메뉴 23개를 중복 없이 표시: ${total}`);
+  await check(uniqueNames.has('떡만두국') && uniqueNames.has('떡국'), '서로 다른 떡만두국과 떡국을 모두 보존');
   const menuSnapshot = await page.evaluate(() => window.daedongMenuPreviewState?.capture?.() || null).catch(() => null);
   report.menuSnapshot = menuSnapshot;
   const text = await page.locator('.store-menu-preview').innerText();

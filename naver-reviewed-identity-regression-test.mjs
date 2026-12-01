@@ -50,9 +50,33 @@ const tudari = {id: '99465fbf6ad47954', name: '투다리 부영6차풍성점',
  address: '전라남도 여수시 여서1로 32 4동 1층 8호(여서동)', naverMap: 'https://map.naver.com/p/entry/place/33920107'};
 assert.equal(rc3VerifiedPhysicalMap(tudari)?.url,tudari.naverMap);
 assert.equal(rc3VerifiedPhysicalMap({...tudari,address:'여수시 여문문화길 39'}),null);
-assert.equal(data.stores.filter(r=>r.identity_guard).length,20);
+const restoredStoreMaps = [
+  {
+    "id": "9ba1147cfb5358cb",
+    "name": "상무초밥(낭만포차거리점)",
+    "address": "전라남도 여수시 이순신광장로 196 B동,1,2층(종화동)",
+    "naverMap": "https://map.naver.com/p/entry/place/1271189319"
+  },
+  {
+    "id": "0dd9204a137dd968",
+    "name": "돈낙지",
+    "address": "전남광주통합특별시 여수시 문수6길 33 1층",
+    "naverMap": "https://map.naver.com/p/entry/place/35806975"
+  },
+  {
+    "id": "dbe9ee1ec53d6b31",
+    "name": "대성식당",
+    "address": "전라남도 여수시 교동남1길 5-9 1층",
+    "naverMap": "https://map.naver.com/p/entry/place/13569325"
+  }
+];
+for (const store of restoredStoreMaps) {
+ assert.equal(rc3VerifiedPhysicalMap(store)?.url, store.naverMap);
+ assert.equal(rc3VerifiedPhysicalMap({...store, address: store.address + ' 2층'}), null);
+}
+assert.equal(data.stores.filter(r=>r.identity_guard).length,23);
 assert.equal(audits.has('746e3a0c26e21661'),false,'No-order-route hidden record remains unchanged');
-console.log('Reviewed Naver identity: 24 customer records; exact destination, source URL and changed-identity guards: PASS');
+console.log('Reviewed Naver identity: exact destination, source URL and changed-identity guards: PASS');
 assert.match(rc3,/await rc3InitializeBase\(\);\s*rc3RefreshActiveVerifiedMap\(\);/,'late audit refreshes the active map slot');
 const mapRefresh=source(rc3,'rc3RefreshActiveVerifiedMap');
 assert.doesNotMatch(mapRefresh,/rc3EnhanceStoreDetail|innerHTML\s*=/,'do not rebuild order controls on late data');

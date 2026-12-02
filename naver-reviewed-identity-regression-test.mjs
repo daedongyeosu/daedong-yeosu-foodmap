@@ -50,6 +50,16 @@ const tudari = {id: '99465fbf6ad47954', name: '투다리 부영6차풍성점',
  address: '전라남도 여수시 여서1로 32 4동 1층 8호(여서동)', naverMap: 'https://map.naver.com/p/entry/place/33920107'};
 assert.equal(rc3VerifiedPhysicalMap(tudari)?.url,tudari.naverMap);
 assert.equal(rc3VerifiedPhysicalMap({...tudari,address:'여수시 여문문화길 39'}),null);
+const newlyRestoredMaps = [
+ {id:'330be72902860f52',name:'아웃백 여수웅천점',address:'전라남도 여수시 웅천남7로 24 롯데캐슬 마리나 a동 203호',naverMap:'https://map.naver.com/p/entry/place/1771696781'},
+ {id:'eab2d355d83a8a96',name:'죽이야기 여수학동점',address:'전라남도 여수시 학동1길 12 1층',naverMap:'https://map.naver.com/p/entry/place/1836302011'}
+];
+for(const store of newlyRestoredMaps){
+ assert.equal(rc2NaverAuditMatches(store),true);
+ assert.equal(rc3VerifiedPhysicalMap(store)?.url,store.naverMap);
+ assert.equal(rc3VerifiedPhysicalMap({...store,name:store.name+' 다른 지점'}),null);
+ assert.equal(rc3VerifiedPhysicalMap({...store,naverMap:''}),null);
+}
 const restoredStoreMaps = [
   {
     "id": "9ba1147cfb5358cb",
@@ -74,7 +84,7 @@ for (const store of restoredStoreMaps) {
  assert.equal(rc3VerifiedPhysicalMap(store)?.url, store.naverMap);
  assert.equal(rc3VerifiedPhysicalMap({...store, address: store.address + ' 2층'}), null);
 }
-assert.equal(data.stores.filter(r=>r.identity_guard).length,23);
+assert.equal(data.stores.filter(r=>r.identity_guard).length,25);
 assert.equal(audits.has('746e3a0c26e21661'),false,'No-order-route hidden record remains unchanged');
 console.log('Reviewed Naver identity: exact destination, source URL and changed-identity guards: PASS');
 assert.match(rc3,/await rc3InitializeBase\(\);\s*rc3RefreshActiveVerifiedMap\(\);/,'late audit refreshes the active map slot');

@@ -1421,6 +1421,13 @@ async function rc2LaunchComparedExternal(link, href) {
     await window.daedongLaunchMobileRoute(routeKey, href);
     return true;
   }
+  if (androidBrowser && routeKey === 'baemin' && typeof androidPackageIntent === 'function') {
+    const intent = androidPackageIntent('baemin', href);
+    if (intent) {
+      window.location.assign(intent);
+      return true;
+    }
+  }
   if (routeKey === 'yogiyo' && androidBrowser) {
     // The Preview return snapshot was already persisted by
     // rc2RememberExternalReturn. Keep that document alive, but hand the

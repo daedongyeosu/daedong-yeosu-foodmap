@@ -63,7 +63,8 @@ function rc6EnsureHeroAutoplay(){
  rc6HeroAutoplayTimer=setInterval(()=>{
   const root=document.querySelector('#heroCarousel');
   if(document.hidden||!root||!heroCarousel||heroCarousel.destroyed||heroCarousel.count<=1)return;
-  if(heroCarousel.dragStart!==null||root.contains(document.activeElement))return;
+  const focused=document.activeElement;
+  if(heroCarousel.dragStart!==null||(root.contains(focused)&&focused.matches(':focus-visible')))return;
   heroCarousel.move(1);
  },RC6_HERO_AUTOPLAY_MS);
 }

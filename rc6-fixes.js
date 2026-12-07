@@ -124,7 +124,9 @@ function rc6HeroEnabledChannelKeys(){
 function rc6HeroRequiredChannelKeys(){
  return rc6HeroEnabledChannelKeys().filter(key=>RC6_HERO_REQUIRED_CHANNEL_KEYS.includes(key));
 }
-function rc6HeroHasRequiredChannels(store){return rc6HeroRequiredChannelKeys().every(key=>storeHasChannel(store,key));}
+function rc6HeroHasRequiredChannels(store, required=rc6HeroRequiredChannelKeys()){
+ return required.every(key=>storeHasChannel(store,key));
+}
 function rc6HeroOrderFooter(store){
  const methods=rc6HeroEnabledChannelKeys().filter(key=>storeHasChannel(store,key)).map(key=>({key,label:APP_META[key]?.label||key}));
  const brand=fxBrandByStore.get(String(store.id));
@@ -140,9 +142,10 @@ function rc6HeroOrderFooter(store){
 function rc6HeroSpecialFooter(){return '<span class="rc6-hero-order-footer rc6-hero-info-footer" aria-hidden="true"><span>여수 지역 소식 · 자세히 보기</span></span>';}
 function rc6ManagedStoreHeroEntries(){
  const staticById=rc6StaticHeroBannersByStore();
- const candidates=stores.filter(store=>fxVisible(store)&&rc6HeroHasRequiredChannels(store)&&(rc6RainMode==='normal'?rc6OwnershipTier(store)<2:true));
+ const required=rc6HeroRequiredChannelKeys();
+ const candidates=stores.filter(store=>fxVisible(store)&&(rc6RainMode!=='normal'||rc6OwnershipTier(store)<2)&&rc6HeroHasRequiredChannels(store,required));
  return rc6ApplyRainExposure(rc6RankCandidatesByCustomerLocation(candidates),RC6_DAILY_STORE_HERO_LIMIT).map((rankedStore,index)=>{
-  const id=String(rankedStore.id),preset=staticById.get(id),photo=fxPhoto(rankedStore),banner=preset?.banner||(photo?{desktop:photo,mobile:photo}:null);
+  const id=String(rankedStore.id),preset=staticById.get(id),photo=preset?.banner?'':fxPhoto(rankedStore),banner=preset?.banner||(photo?{desktop:photo,mobile:photo}:null);
   if(!banner)return null;
   return{banner,index,key:preset?.key||`store-${id}`,target:preset?.target||{label:rankedStore.name},store:rankedStore,rankedStore,tier:rc6OwnershipTier(rankedStore),kind:'store',presentation:preset?'creative':'photo'};
  }).filter(Boolean);
@@ -334,10 +337,16 @@ function rc6NearStores(){
 function rc6RankCandidatesByCustomerLocation(candidates){
  const nearby=rc6NearStores(),rank=new Map(nearby.map((store,index)=>[String(store.id),index])),details=new Map(nearby.map(store=>[String(store.id),store]));
  const rows=candidates.map((store,index)=>{
-  const merged={...store,...details.get(String(store.id))};
-  return{store:merged,index,quality:rc6DiscoveryTier(merged),bucket:merged.rc6LocationBucket??9};
+  const id=String(store.id);
+  const merged={...store,...details.get(id)};
+  return{
+   store:merged,index,status:storeBusinessStatusPriority(merged),deprioritized:Number(Boolean(merged.deprioritized)),
+   quality:rc6DiscoveryTier(merged),bucket:merged.rc6LocationBucket??9,
+   partner:rc6PartnerTier(merged),ownership:rc6OwnershipTier(merged),nearbyRank:rank.get(id)??Infinity
+  };
  });
- return rows.sort((a,b)=>compareStoreBusinessStatus(a,b)||a.bucket-b.bucket||a.quality-b.quality||rc6PartnerTier(a.store)-rc6PartnerTier(b.store)||rc6OwnershipTier(a.store)-rc6OwnershipTier(b.store)||(rank.get(String(a.store.id))??Infinity)-(rank.get(String(b.store.id))??Infinity)||a.index-b.index).map(item=>item.store);
+ return rows.sort((a,b)=>a.status-b.status||a.deprioritized-b.deprioritized||a.bucket-b.bucket||a.quality-b.quality||
+  a.partner-b.partner||a.ownership-b.ownership||a.nearbyRank-b.nearbyRank||a.index-b.index).map(item=>item.store);
 }
 function rc6CategoryCandidates(){
  const brand=state.brandId?BRAND_BY_ID[state.brandId]:null;
@@ -381,4 +390,4 @@ function rc6LocationRankedRail(spec,originalRank){let ranked;if(spec.kind==='nea
 const rc6CommitAddressBase=commitAddressSelection;
 function rc6CommitAddress(){if(addressDraft?.type!=='current'){rc6CommitAddressBase();return;}const coords=addressDraft.coords;if(!coords)return;state.location=RC6_DEFAULT_AREA;state.addressLabel='현재 위치';state.coords=coords;state.sortByDistance=true;sessionStorage.setItem('rc6LocationActive','1');document.querySelector('#locationText').textContent='현재 위치';hardClose();setTimeout(showHomeAfterAddressCommit,60);}
 const rc6HeroDataPromise=Promise.all([fetchJson('data/store-coordinates.json',{}),fetchJson('data/banner-targets.json?v=native-pages-1',{}),fetchJson('data/store-priority.json?v=former-managed-bottom-1-baeknyeon-ended-1-shared-referral-2-lotteria-emart-priority-1',{}),fetchJson('data/hero-campaigns.json?v=store-campaign-standard-1-dedicated-hero-14-plus-3-1-auto-menu-fill-all-1-domino-munsu-14-1-ppongtteurak-14-1-all-photo-capacity-audit-1-bbq-menu-photos-14-1-four-store-qr-1-four-store-14-plus-3-1-teum-campaign-1-three-store-campaign-1-haeinine-campaign-1-pizzaschool-yeomun-1-hyangmijin-jjamppong-yeoseo-2-collected-shopinshop-1-managed-business-1-ajuker-munsu-14-1-shared102-menu-1-store-entry-status-20260913-legacy-order-links-20261110-1',{campaigns:{},virtualStores:{}}),rc6LoadRainMode()]);
-async function rc6Initialize(){await window.daedongCatalogReady;[rc6Coordinates,rc6BannerTargets,rc6StorePriority,rc6HeroCampaigns,rc6RainMode]=await rc6HeroDataPromise;rc6PrepareCampaignStores();await rc6ApplyCoordinates();rc6ApplyStorePriority();rc6ConfigurePartnerPriority();rc4StoreHasRealCoordinates=rc6Verified;fxDistance=store=>state.coords&&rc6Verified(store)?haversine(state.coords,{lat:store.lat,lng:store.lng}):null;const originalRank=fxRankStores,originalFiltered=filteredStores,originalRenderStores=renderStores;fxRankStores=spec=>rc6LocationRankedRail(spec,originalRank);filteredStores=()=>{const base=originalFiltered(),orderedIds=(!state.query&&!state.brandId)?categoryPriorityOrderedStoreIds(state.category):[];if(!orderedIds.length)return applyCategoryPriorityOverrides(rc6RankCandidatesByCustomerLocation(base),state.category);const existing=new Set(base.map(store=>String(store.id))),forced=orderedIds.map(id=>stores.find(store=>String(store.id)===id)).filter(store=>store&&!existing.has(String(store.id))&&fxVisible(store)&&storeMatchesCategory(store,state.category));return applyCategoryPriorityOverrides(rc6RankCandidatesByCustomerLocation([...forced,...base]),state.category);};rc5CategoryStores=rc6CategoryStoresByCustomerLocation;rc4CategoryList=rc6CategoryStoresByCustomerLocation;rc6InstallChannelLocationSorting();useCurrentLocation=rc6UseCurrentLocation;commitAddressSelection=rc6CommitAddress;renderStores=function rc6RenderStores(options={}){rc6RenderHero();return originalRenderStores(options);};const preservePager=window.daedongHasHomeInteraction?.()===true,pagerSnapshot=preservePager?window.daedongCaptureStorePagerState?.():null;rc6RenderHero();void rc6LoadRequestedCampaignMenuSlides();rc6WatchHeroDay();rc6HeroEvents();rc6Gulls();renderStores({resetCount:!preservePager});if(preservePager)window.daedongRestoreStorePagerState?.(pagerSnapshot);fxRenderRails();const build=document.querySelector('.build-mark');if(build){build.hidden=true;build.textContent='';}}
+async function rc6Initialize(){await window.daedongCatalogReady;[rc6Coordinates,rc6BannerTargets,rc6StorePriority,rc6HeroCampaigns,rc6RainMode]=await rc6HeroDataPromise;rc6PrepareCampaignStores();await rc6ApplyCoordinates();rc6ApplyStorePriority();rc6ConfigurePartnerPriority();rc4StoreHasRealCoordinates=rc6Verified;fxDistance=store=>state.coords&&rc6Verified(store)?haversine(state.coords,{lat:store.lat,lng:store.lng}):null;const originalRank=fxRankStores,originalFiltered=filteredStores,originalRenderStores=renderStores;fxRankStores=spec=>rc6LocationRankedRail(spec,originalRank);filteredStores=()=>{const base=originalFiltered(),orderedIds=(!state.query&&!state.brandId)?categoryPriorityOrderedStoreIds(state.category):[];if(!orderedIds.length)return applyCategoryPriorityOverrides(rc6RankCandidatesByCustomerLocation(base),state.category);const existing=new Set(base.map(store=>String(store.id))),forced=orderedIds.map(id=>stores.find(store=>String(store.id)===id)).filter(store=>store&&!existing.has(String(store.id))&&fxVisible(store)&&storeMatchesCategory(store,state.category));return applyCategoryPriorityOverrides(rc6RankCandidatesByCustomerLocation([...forced,...base]),state.category);};rc5CategoryStores=rc6CategoryStoresByCustomerLocation;rc4CategoryList=rc6CategoryStoresByCustomerLocation;rc6InstallChannelLocationSorting();useCurrentLocation=rc6UseCurrentLocation;commitAddressSelection=rc6CommitAddress;renderStores=function rc6RenderStores(options={}){rc6RenderHero();return originalRenderStores(options);};const preservePager=window.daedongHasHomeInteraction?.()===true,pagerSnapshot=preservePager?window.daedongCaptureStorePagerState?.():null;void rc6LoadRequestedCampaignMenuSlides();rc6WatchHeroDay();rc6HeroEvents();rc6Gulls();renderStores({resetCount:!preservePager});if(preservePager)window.daedongRestoreStorePagerState?.(pagerSnapshot);fxRenderRails();const build=document.querySelector('.build-mark');if(build){build.hidden=true;build.textContent='';}}

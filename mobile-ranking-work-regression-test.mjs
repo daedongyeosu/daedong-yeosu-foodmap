@@ -51,6 +51,12 @@ verify(scope.rc6RankCandidatesByCustomerLocation(candidates), ['open-close', 'op
 candidates[0].rank = 0;
 verify(scope.fxRankStores({kind: 'near'}), ['closed', 'open-close', 'open-far', 'closing']);
 
+candidates[0].deprioritized = true;
+verify(scope.sortStoresByBusinessStatus(candidates.map(store => ({store}))),
+  ['open-far', 'open-close', 'closed', 'closing']);
+verify(scope.fxRankStores({kind: 'near'}), ['open-close', 'open-far', 'closed', 'closing']);
+verify(scope.rc6RankCandidatesByCustomerLocation(candidates), ['open-close', 'open-far', 'closed', 'closing']);
+
 const app = fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8');
 const resolverCode = app.slice(app.indexOf('class PhotoResolver {'), app.indexOf('function placeholderMarkup('));
 let pathChecks = 0;

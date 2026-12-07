@@ -1793,8 +1793,13 @@ function overviewMenuContextText(entry) {
         if (typeof window.CustomEvent === 'function') {
           window.dispatchEvent(new window.CustomEvent('daedong-store-service-ready'));
         }
-        window.setTimeout(() => {
+        const refreshHome = () => {
           if (typeof renderStores === 'function') renderStores({resetCount: false});
+        };
+        window.setTimeout(() => {
+          if (typeof fxDeferCoveredHomeWork !== 'function' || !fxDeferCoveredHomeWork(refreshHome)) {
+            refreshHome();
+          }
         }, 0);
         return data;
       })

@@ -427,7 +427,7 @@ const APP_META = {
   ddangyo: {label: '땡겨요', icon: 'assets/ddangyo-v7.png'},
   ondongne: {label: '온동네', icon: 'assets/ondongne.png'},
   brand: {label: '브랜드앱', icon: 'images/momstouch.jpg'},
-  phone: {label: '전화주문', icon: '☎'},
+  phone: {label: '전화주문', icon: 'assets/ui/phone.svg'},
   chak: {label: 'CHAK 지역상품권', icon: '💳'},
   naver: {label: '네이버지도', icon: '🗺️'},
   naver_order: {label: '네이버 주문', icon: '🏪'},
@@ -1242,14 +1242,20 @@ function ddangyoShortCode(value) {
 function ddangyoDirectOrigin(value) {
   let url;
   try { url = new URL(String(value || '')); } catch { return ''; }
-  if (url.origin !== `https://${DDANGYO_SHORT_HOST}` || url.pathname !== '/index.html' ||
-      url.username || url.password || url.hash) return '';
+  if (url.origin !== `https://${DDANGYO_SHORT_HOST}` || url.username || url.password || url.hash) return '';
   const query = url.searchParams;
   const storeId = query.get('patsto_no') || '';
+  if (query.get('menuUrl') !== '/otc/sh/SH010M01.xml' || !/^\d{1,12}$/.test(storeId) ||
+      query.get('service_type') !== '0') return '';
+  if (url.pathname === '/gateway2.html') {
+    const menuId = query.get('menu_id') || '';
+    if (query.size !== 6 || query.get('gb') !== 'RE010S01' || query.get('ord_tp_cd') !== '01' ||
+        !/^\d{1,12}$/.test(menuId)) return '';
+    return `menuUrl=/otc/sh/SH010M01.xml&patsto_no=${storeId}&service_type=0&gb=RE010S01&menu_id=${menuId}&ord_tp_cd=01`;
+  }
   const storeName = query.get('patsto_nm') || '';
-  if (query.size !== 5 || query.get('w2xPath') !== '/cm/xml/main.xml' ||
-      query.get('menuUrl') !== '/otc/sh/SH010M01.xml' || !/^\d{1,12}$/.test(storeId) ||
-      !storeName.trim() || query.get('service_type') !== '0') return '';
+  if (url.pathname !== '/index.html' || query.size !== 5 || query.get('w2xPath') !== '/cm/xml/main.xml' ||
+      !storeName.trim()) return '';
   const nameParam = new URLSearchParams({patsto_nm: storeName}).toString().replace(/\+/g, '%20').replace(/\*/g, '%2A');
   return `menuUrl=/otc/sh/SH010M01.xml&patsto_no=${storeId}&${nameParam}&service_type=0`;
 }
@@ -1343,6 +1349,10 @@ function coupangDirectStoreIntent(url, browserFallbackUrl) {
   const storeId = String(url.searchParams.get('storeId') || '');
   const rawDishId = String(url.searchParams.get('dishId') || '');
   if (!/^\d{1,12}$/.test(storeId) || (rawDishId && !/^\d{1,12}$/.test(rawDishId))) return '';
+  if (rawDishId && url.origin === 'https://web.coupangeats.com' && !url.username && !url.password && !url.hash &&
+      url.searchParams.getAll('storeId').length === 1 && url.searchParams.getAll('dishId').length === 1) {
+    return `intent://MenuDetail?storeId=${storeId}&dishId=${rawDishId}#Intent;scheme=coupangeats;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${ANDROID_ROUTE_PACKAGES.coupang};S.browser_fallback_url=${encodeURIComponent(browserFallbackUrl)};end;`;
+  }
   const dishId = rawDishId || 'null';
   // Coupang Eats only registers the public web host for its auth callback.
   // Its store links are resolved by the web fallback into this installed-app
@@ -1410,6 +1420,17 @@ function androidPackageIntent(key, href) {
     // The Yogiyo Android package handles the store redirect, not this short-link host.
     if (key === 'yogiyo' && url.origin === 'https://ws.yogiyo.co.kr' &&
         /^\/[a-z0-9]+$/i.test(url.pathname) && !url.username && !url.password && !url.search && !url.hash) return '';
+    if (key === 'yogiyo' && url.origin === 'https://yogiyo.airbridge.io' &&
+        url.pathname === '/push.page/vendor_detail' && url.searchParams.has('menu_id')) {
+      const shop = url.searchParams.getAll('shop_id');
+      const menu = url.searchParams.getAll('menu_id');
+      const name = url.searchParams.getAll('product_name');
+      if (url.username || url.password || url.hash || shop.length !== 1 || menu.length !== 1 || name.length !== 1 ||
+          !/^\d{1,12}$/.test(shop[0]) || !/^\d{1,12}$/.test(menu[0]) || !name[0].trim()) return '';
+      const query = new URLSearchParams({shop_id: shop[0], menu_id: menu[0], product_name: name[0], ref: 'web'});
+      const fallback = `https://www.yogiyo.co.kr/mobile/#/${shop[0]}/${menu[0]}/`;
+      return `intent://push.page/vendor_detail?${query}#Intent;scheme=yogiyolink;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${ANDROID_ROUTE_PACKAGES.yogiyo};S.browser_fallback_url=${encodeURIComponent(fallback)};end;`;
+    }
     // Kakao on Samsung can retain the fallback page as an extra browser
     // history entry even after Coupang Eats opens successfully. Returning
     // through that third-party page leaves the old Preview Activity visible
@@ -1427,6 +1448,8 @@ function androidPackageIntent(key, href) {
       if (directStoreIntent) return directStoreIntent;
     }
     if (key === 'mukkebi') {
+      if (url.origin === 'https://app.mukkebi.com' && /^\/store\/\d{1,12}\/menu\/\d{1,12}$/u.test(url.pathname) &&
+          !url.username && !url.password && !url.search && !url.hash) return '';
       const directStoreIntent = mukkebiDirectStoreIntent(url, browserFallbackUrl);
       if (directStoreIntent) return directStoreIntent;
     }
@@ -2467,6 +2490,7 @@ function openNotifications() {
 function appIcon(key, cls = '') {
   const meta = APP_META[key]; if (!meta) return '';
   if (EXTERNAL_APP_KEYS.includes(key)) return `<span class="${escapeHtml(`${cls} external-app-text-mark`.trim())}" aria-label="${escapeHtml(meta.label)}">${escapeHtml(meta.label)}</span>`;
+  if (key === 'direct') return `<svg class="${escapeHtml(cls)}" width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><use href="assets/ui/ui-icons.svg#store"></use></svg>`;
   const compactHomeIcon = ['mukkebi','ddangyo'].includes(key)
     ? document.querySelector(`[data-order-key="${key}"] img`)?.getAttribute('src')
     : '';

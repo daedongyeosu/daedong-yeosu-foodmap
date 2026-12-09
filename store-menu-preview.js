@@ -3,6 +3,18 @@
 (() => {
   const menuCache = new Map();
   const menuPending = new Map();
+  const menuOrderLinkRequests = new Map();
+  let menuOrderLinkIndex;
+  let menuOrderSelection = 0;
+  const MENU_ORDER_LINK_ROOT = 'data/menu-order-links/';
+  const MENU_ORDER_LINK_VERSION = '20261210-interim-menu-1';
+  const MENU_ORDER_LINK_HOSTS = {
+    baemin: ['www.baemin.com', 's.baemin.com'],
+    coupang: ['web.coupangeats.com'],
+    yogiyo: ['ws.yogiyo.co.kr', 'yogiyo.airbridge.io'],
+    mukkebi: ['mukkebi.com', 'www.mukkebi.com', 'app.mukkebi.com'],
+    ddangyo: ['fdofd.ddangyo.com', 'www.ddangyo.com', 'ddangyo.com']
+  };
   const INITIAL_MENU_RENDER_COUNT = 12;
   const MENU_RENDER_CHUNK_SIZE = 12;
   let activeStore = null;
@@ -187,6 +199,7 @@
   async function loadMenu(storeId) {
     if (menuCache.has(storeId)) return menuCache.get(storeId);
     if (menuPending.has(storeId)) return menuPending.get(storeId);
+    void loadMenuOrderLinks(storeId);
     const pending = window.daedongDataApi.menu(storeId).then(menu => {
       const safeMenu = menuWithoutQuarantinedImages(menu);
       menuCache.set(storeId, safeMenu);
@@ -218,8 +231,127 @@
     };
   }
 
+  async function fetchMenuOrderLinkData(file) {
+    try {
+      const response = await fetch(`${MENU_ORDER_LINK_ROOT}${file}?v=${MENU_ORDER_LINK_VERSION}`);
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function loadMenuOrderLinkIndex() {
+    return menuOrderLinkIndex ??= fetchMenuOrderLinkData('index.json');
+  }
+
+  function loadMenuOrderLinks(storeId) {
+    const id = String(storeId || '');
+    if (!/^[a-f0-9]{14,16}$/i.test(id)) return Promise.resolve(null);
+    if (!menuOrderLinkRequests.has(id)) {
+      const pending = loadMenuOrderLinkIndex().then(async index => {
+        if (!Array.isArray(index?.stores) || !index.stores.includes(id)) return null;
+        const data = await fetchMenuOrderLinkData(`${id}.json`);
+        return data?.storeId === id ? data : null;
+      });
+      menuOrderLinkRequests.set(id, pending);
+    }
+    return menuOrderLinkRequests.get(id);
+  }
+
+  async function loadCoupangMenuAdditions(storeId) {
+    if (!/Android/i.test(window.navigator?.userAgent || '')) return null;
+    const index = await loadMenuOrderLinkIndex();
+    const supplementalStores = index?.storesWithCoupangAdditions;
+    return Array.isArray(supplementalStores) && supplementalStores.includes(String(storeId)) ? loadMenuOrderLinks(storeId) : null;
+  }
+
+  function appendCoupangMenuAdditions(menu, store, data) {
+    if (!menu || !Array.isArray(data?.coupangExtraMenuIds) || !data.coupangStoreUrl ||
+        data.coupangStoreUrl !== channelUrl(orderChannels(store).externalOrder?.coupangEats)) return menu;
+    const items = Array.isArray(menu.items) ? menu.items : [];
+    const existingLinks = new Set(items.flatMap(item => [item.id, ...(item.__sourceIds || [])])
+      .map(id => data.menus?.[id]?.links?.coupang).filter(Boolean));
+    const additions = [];
+    const storeUrl = new URL(data.coupangStoreUrl, location.href);
+    const storeId = storeUrl.searchParams.get('storeId');
+    const category = '쿠팡이츠 메뉴';
+    for (const id of data.coupangExtraMenuIds) {
+      const name = data.menus?.[id]?.name;
+      if (!menuOrderLinkName(name)) continue;
+      const address = menuLinksForStore(store, {id, name}, data).coupang;
+      if (!address || existingLinks.has(address)) continue;
+      const url = new URL(address);
+      const dishId = url.searchParams.get('dishId');
+      if (url.origin !== 'https://web.coupangeats.com' || url.pathname !== '/share' ||
+          url.searchParams.get('storeId') !== storeId || !/^\d{1,12}$/u.test(dishId || '') ||
+          id !== `coupang-verified-${storeId}-${dishId}`) continue;
+      existingLinks.add(address);
+      additions.push({id, name, category, description: '', image: '', __sourceIds: [id]});
+    }
+    if (!additions.length) return menu;
+    return {...menu, items: [...items, ...additions], categories: [...new Set([...(menu.categories || []), category])]};
+  }
+
+  function menuOrderLinkName(name) {
+    return String(name || '').normalize('NFKC').replace(/\s+/gu, '');
+  }
+
+  function selectedMenuOrderLinks(item, menuLinks) {
+    const name = menuOrderLinkName(item.name);
+    const ids = new Set([item.id, ...(item.__sourceIds || [])].filter(Boolean));
+    const found = new Map();
+    for (const id of ids) {
+      if (!menuLinks || !Object.hasOwn(menuLinks, id)) continue;
+      const record = menuLinks[id];
+      const projectedName = window.daedongMenuFamilies?.publicName?.(record?.name);
+      if (menuOrderLinkName(record?.name) !== name &&
+          (!projectedName || menuOrderLinkName(projectedName) !== name)) continue;
+      for (const [key, address] of Object.entries(record.links || {})) {
+        if (!Object.hasOwn(MENU_ORDER_LINK_HOSTS, key) || typeof address !== 'string') continue;
+        let link;
+        try {
+          link = new URL(address);
+        } catch {
+          continue;
+        }
+        if (link.protocol !== 'https:' || link.username || link.password || link.port ||
+            !MENU_ORDER_LINK_HOSTS[key].includes(link.hostname)) continue;
+        if (!found.has(key)) found.set(key, new Set());
+        found.get(key).add(link.href);
+      }
+    }
+    return Object.fromEntries([...found].filter(([, links]) => links.size === 1)
+      .map(([key, links]) => [key, [...links][0]]));
+  }
+
   function channelUrl(channel) {
     return channel?.url || channel?.appLink || '';
+  }
+
+  function menuLinksForStore(store, item, data) {
+    const links = selectedMenuOrderLinks(item, data.menus);
+    const channels = orderChannels(store);
+    const android = /Android/i.test(window.navigator?.userAgent || '');
+    if (data.baeminStoreUrl && links.baemin &&
+        data.baeminStoreUrl !== channelUrl(channels.externalOrder?.baemin)) {
+      delete links.baemin;
+    }
+    if (data.yogiyoStoreUrl && links.yogiyo &&
+        (data.yogiyoStoreUrl !== channelUrl(channels.externalOrder?.yogiyo) ||
+          (new URL(links.yogiyo).hostname === 'yogiyo.airbridge.io' && !android))) {
+      delete links.yogiyo;
+    }
+    if (data.ddangyoStoreUrl && (!android || data.ddangyoStoreUrl !== channelUrl(channels.primaryOrder?.ddangyo))) {
+      delete links.ddangyo;
+    }
+    if (data.coupangStoreUrl && (!android || data.coupangStoreUrl !== channelUrl(channels.externalOrder?.coupangEats))) {
+      delete links.coupang;
+    }
+    if (data.mukkebiStoreUrl && links.mukkebi &&
+        data.mukkebiStoreUrl.replace(/^http:/i, 'https:') !== channelUrl(channels.primaryOrder?.mukkebi).replace(/^http:/i, 'https:')) {
+      delete links.mukkebi;
+    }
+    return links;
   }
 
   function phoneHref(channel) {
@@ -386,7 +518,7 @@
     return resolveStoreChannels(store) || {primaryOrder: {}, externalOrder: {}};
   }
 
-  function primaryOrderMarkup(store) {
+  function primaryOrderMarkup(store, menuLinks) {
     const channels = orderChannels(store);
     const definitions = [
       ['direct', channels.primaryOrder?.directOrder, '가게바로주문 결제하기', '가게가 등록한 주문 페이지로 이동'],
@@ -397,10 +529,14 @@
       ['naver_order', channels.primaryOrder?.naverOrder, '네이버 주문', '이 매장의 네이버 주문 페이지로 이동'],
       ['phone', channels.primaryOrder?.phoneOrder, '전화주문하기', '통화 중에도 이 메뉴를 계속 볼 수 있어요']
     ];
-    const available = definitions.filter(([, channel]) => Boolean(channel && (channelUrl(channel) || channel.phone)));
+    const available = definitions.filter(([key, channel]) =>
+      Boolean(menuLinks?.[key] || (channel && (channelUrl(channel) || channel.phone))));
     if (!available.length) return '<p class="menu-order-empty">현재 연결된 주문방법을 확인 중입니다.</p>';
     return available.map(([key, channel, label, note]) => {
-      const rawHref = key === 'phone' ? phoneHref(channel) : channelUrl(channel);
+      const menuHref = menuLinks?.[key];
+      const rawHref = menuHref || (key === 'phone' ? phoneHref(channel) : channelUrl(channel));
+      const destination = menuHref ? '메뉴 상세로 이동'
+        : ['mukkebi', 'ddangyo'].includes(key) ? '가게에서 메뉴 선택' : note;
       const href = escapeMenuHtml(rawHref);
       const external = rawHref && !rawHref.startsWith('tel:') ? ' target="_blank" rel="noopener"' : '';
       const emphasis = key === 'direct' ? ' menu-order-card-direct' : key === 'phone' ? ' menu-order-card-phone' : '';
@@ -416,28 +552,28 @@
       return `
         <a class="menu-order-card${emphasis}" href="${href}"${external} data-menu-order="${key}">
           <span class="menu-order-icon">${channelIcon(key, channel)}</span>
-          <span><b>${label}</b><small>${note}</small></span>
+          <span><b>${label}</b><small>${destination}</small></span>
           <strong>›</strong>
         </a>
       `;
     }).join('');
   }
 
-  function otherOrderMarkup(store) {
+  function otherOrderMarkup(store, menuLinks) {
     const external = orderChannels(store).externalOrder || {};
     const definitions = [
       ['yogiyo', '요기요', external.yogiyo],
       ['coupang', '쿠팡이츠', external.coupangEats],
       ['baemin', '배달의민족', external.baemin]
-    ].filter(([, , channel]) => Boolean(channelUrl(channel)));
+    ].filter(([key, , channel]) => Boolean(menuLinks?.[key] || channelUrl(channel)));
     if (!definitions.length) return '';
     return `
       <div class="menu-other-orders">
         <div class="menu-other-order-list" data-menu-other-list aria-live="polite" hidden>
           <p>다른 주문앱을 선택하세요</p>
           ${definitions.map(([key, label, channel]) => `
-            <a href="${escapeMenuHtml(channelUrl(channel))}" target="_blank" rel="noopener" data-menu-external-key="${escapeMenuHtml(key)}">
-              <span>${label}</span><b>›</b>
+            <a href="${escapeMenuHtml(menuLinks?.[key] || channelUrl(channel))}" target="_blank" rel="noopener" data-menu-external-key="${escapeMenuHtml(key)}">
+              <span>${label}<small>${menuLinks?.[key] ? '메뉴 상세로 이동' : '가게에서 메뉴 선택'}</small></span><b>›</b>
             </a>
           `).join('')}
           <small>앱 이름은 주문 경로 안내를 위해 표시되며, 공식 제휴·후원을 의미하지 않습니다.</small>
@@ -982,10 +1118,10 @@
             </p>
             <div class="menu-order-sheet-copy">
               <h3>어디서 주문할까요?</h3>
-              <p>원하는 주문방법을 누르면 이 가게의 주문 화면으로 이동합니다.</p>
+              <p>주문앱을 선택하면 메뉴 상세 또는 가게 화면이 열립니다.</p>
             </div>
-            <div class="menu-order-grid">${primaryOrderMarkup(store)}</div>
-            ${otherOrderMarkup(store)}
+            <div class="menu-order-grid" data-menu-primary-orders>${primaryOrderMarkup(store)}</div>
+            <div data-menu-secondary-orders>${otherOrderMarkup(store)}</div>
           </section>
         </div>
       </section>
@@ -1130,7 +1266,9 @@
         detailPromise = secureDetail.enrich(store, typeof normalizedStore === 'function' ? normalizedStore : undefined);
       }
       const menuPromise = loadMenu(storeId);
-      const [, menu] = await Promise.all([detailPromise, menuPromise]);
+      const additionsPromise = loadCoupangMenuAdditions(storeId);
+      const [, originalMenu] = await Promise.all([detailPromise, menuPromise]);
+      const menu = appendCoupangMenuAdditions(originalMenu, store, await additionsPromise);
       activeStore = store;
       activeMenu = orderedMenu(menu);
       activeMenuById = new Map(activeMenu.items.flatMap(item => (
@@ -1210,6 +1348,9 @@
       (candidate.__sourceIds || [candidate.id]).some(id => String(id) === String(requestedVariantId)));
     const item = variant || family;
     if (!preview || !sheet || !item) return;
+    // A grouped card needs an explicit variant to open a dish link.
+    const linkItem = variant || (family.__variants?.length === 1 ? family.__variants[0] :
+      family.__variants?.length ? null : item);
     const image = sheet.querySelector('[data-selected-menu-image]');
     const selected = sheet.querySelector('.menu-order-selected');
     const category = sheet.querySelector('[data-selected-menu-category]');
@@ -1228,34 +1369,51 @@
     }
     if (category) category.textContent = item.category;
     if (name) name.textContent = item.name;
+    const store = activeStore;
+    const selection = ++menuOrderSelection;
+    const primary = sheet.querySelector('[data-menu-primary-orders]');
+    const secondary = sheet.querySelector('[data-menu-secondary-orders]');
+    const channels = orderChannels(store);
+    const knownLinks = {};
+    const baeminUrl = window.daedongBaeminSelectedMenus?.href(store.id, linkItem, channelUrl(channels.externalOrder?.baemin));
+    if (baeminUrl) knownLinks.baemin = baeminUrl;
+    for (const [key, channel] of [
+      ['mukkebi', channels.primaryOrder?.mukkebi],
+      ['ddangyo', channels.primaryOrder?.ddangyo],
+      ['yogiyo', channels.externalOrder?.yogiyo],
+      ['coupang', channels.externalOrder?.coupangEats]
+    ]) {
+      const link = window.daedongProviderMenuLinks?.href(store.id, key, linkItem, channelUrl(channel));
+      if (link) knownLinks[key] = link;
+    }
+    if (primary) primary.innerHTML = primaryOrderMarkup(store, knownLinks);
+    if (secondary) secondary.innerHTML = otherOrderMarkup(store, knownLinks);
+    if (linkItem) void loadMenuOrderLinks(store.id).then(data => {
+      if (!data || selection !== menuOrderSelection || sheet.hidden || !sheet.isConnected) return;
+      const links = menuLinksForStore(store, linkItem, data);
+      if (Object.keys(links).every(key => knownLinks[key])) return;
+      const menuLinks = {...links, ...knownLinks};
+      if (primary) primary.innerHTML = primaryOrderMarkup(store, menuLinks);
+      if (secondary) {
+        const wasExpanded = secondary.querySelector('[data-menu-other-toggle]')?.getAttribute('aria-expanded') === 'true';
+        secondary.innerHTML = otherOrderMarkup(store, menuLinks);
+        if (wasExpanded) {
+          const toggle = secondary.querySelector('[data-menu-other-toggle]');
+          const list = secondary.querySelector('[data-menu-other-list]');
+          if (toggle && list) {
+            toggle.setAttribute('aria-expanded', 'true');
+            toggle.classList.add('is-expanded');
+            toggle.querySelector('[data-menu-other-label]').textContent = '다른 주문앱 접기';
+            list.hidden = false;
+          }
+        }
+      }
+    });
     preview.querySelector('[data-menu-search]')?.blur();
     showMenuChrome(preview);
     lastMenuSelection = card;
     lastMenuVariantId = variant ? String(requestedVariantId) : '';
     sheet.hidden = false;
-    // A grouped card needs an explicit variant before it can use a dish link.
-    const linkItem = variant || (family.__variants?.length === 1 ? family.__variants[0] :
-      family.__variants?.length ? null : item);
-    const baeminLink = sheet.querySelector('[data-menu-external-key="baemin"]');
-    if (baeminLink) {
-      const storefrontUrl = channelUrl(orderChannels(activeStore).externalOrder?.baemin);
-      const selectedUrl = window.daedongBaeminSelectedMenus?.href(activeStore?.id, linkItem, storefrontUrl);
-      baeminLink.setAttribute('href', selectedUrl || storefrontUrl);
-    }
-    const channels = orderChannels(activeStore);
-    const providers = [
-      ['mukkebi', 'data-menu-order', channels.primaryOrder?.mukkebi],
-      ['ddangyo', 'data-menu-order', channels.primaryOrder?.ddangyo],
-      ['yogiyo', 'data-menu-external-key', channels.externalOrder?.yogiyo],
-      ['coupang', 'data-menu-external-key', channels.externalOrder?.coupangEats]
-    ];
-    for (const [key, attribute, channel] of providers) {
-      const anchor = sheet.querySelector('a[' + attribute + '="' + key + '"]');
-      if (!anchor) continue;
-      const storefront = channelUrl(channel);
-      const url = window.daedongProviderMenuLinks?.href(activeStore?.id, key, linkItem, storefront);
-      anchor.setAttribute('href', url || storefront);
-    }
     preview.classList.add('menu-order-sheet-open');
     if (!history.state?.[MENU_HISTORY.order]) pushMenuHistory('order');
     window.requestAnimationFrame(() => {

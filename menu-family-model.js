@@ -430,5 +430,6 @@
     return [...byStore].flatMap(([storeId, items]) => project({ storeId, items }).items);
   }
 
-  return Object.freeze({ VERSION, project, groupSearchRows, classify, familyKey });
+  return Object.freeze({ VERSION, project, groupSearchRows, classify, familyKey,
+    publicName: value => safeText(String(value || ''), 'name') });
 });

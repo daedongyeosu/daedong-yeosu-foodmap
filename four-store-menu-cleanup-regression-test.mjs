@@ -34,12 +34,12 @@ function loadModel(entries = specs, owners = [store]) {
   const rulesPattern = /const REVIEWED_CLEANUP = new Map\(\[[\s\S]*?\]\);/;
   assert.match(source, storePattern);
   assert.match(source, rulesPattern);
-  const marker = 'return Object.freeze({ VERSION, project, groupSearchRows, classify, familyKey });';
+  const marker = 'return Object.freeze({ VERSION,';
   assert.equal(source.split(marker).length, 2, 'test hook marker must be unique');
   const code = source
     .replace(storePattern, `const REVIEWED_STORE_HASHES = new Set(${JSON.stringify(owners.map(digest))});`)
     .replace(rulesPattern, `const REVIEWED_CLEANUP = new Map(${JSON.stringify(fingerprints)});`)
-    .replace(marker, 'return Object.freeze({ VERSION, project, groupSearchRows, classify, familyKey, testSha256: sha256 });');
+    .replace(marker, 'return Object.freeze({ testSha256: sha256, VERSION,');
   const context = vm.createContext({});
   vm.runInContext(code, context);
   return context.daedongMenuFamilies;

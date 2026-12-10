@@ -3,6 +3,7 @@
 (() => {
   const ACTIVE_REGION = window.DAEDONG_REGION || {code: 'yeosu'};
   const IS_GOHEUNG = ACTIVE_REGION.code === 'goheung';
+  const SHOW_DELIVERY_ORDER_DATA = ["daedongmap.com","www.daedongmap.com","127.0.0.1","localhost","[::1]"].includes(window.location?.hostname);
   const IS_OWNER_HOST = typeof location !== 'undefined' && location.origin === 'https://daedong-yeosu-admin.sisakim.chatgpt.site';
   const BASE_URL = IS_GOHEUNG ? '' : 'https://daedong-yeosu-data-api.sisakim.workers.dev';
   const GOHEUNG_CATALOG_URL = 'data/goheung-catalog.json';
@@ -27,6 +28,55 @@
       directOrderVerified:true}, {key:'ondongne', name:'온동네', enabled:true,
       url:'https://ond.bursim.co.kr/shop/mns/?pageType=redirect&stCode=' + VERIFIED_DIRECT_ORDER_MERCHANTS[id],
       directOrderVerified:true}]};
+  }
+  let publicOrderRoutes;
+  let publicDeliveryConditions;
+  function loadPublicOrderRoutes() {
+    const providerHosts = {
+      baemin: ['s.baemin.com', 'www.baemin.com', 'baemin.me'],
+      yogiyo: ['ws.yogiyo.co.kr', 'yogiyo.airbridge.io', 'www.yogiyo.co.kr']
+    };
+    return publicOrderRoutes ??= fetch('data/delivery-store-route-additions.json', {cache: 'no-store', credentials: 'same-origin'})
+      .then(response => response.ok ? response.json() : {})
+      .then(records => new Map(Object.entries(records.stores || {}).map(([id, candidates]) => [id,
+        Object.values(candidates).filter(route => {
+          if (route?.enabled !== true) return false;
+          try {
+            const url = new URL(route.url);
+            return url.protocol === 'https:' && !url.username && !url.password &&
+              providerHosts[route.key]?.includes(url.hostname);
+          } catch {
+            return false;
+          }
+        })
+      ]))).catch(() => new Map());
+  }
+
+  function withPublicOrderRoutes(detail) {
+    if (!SHOW_DELIVERY_ORDER_DATA) return detail;
+    publicDeliveryConditions ??= fetch('data/delivery-store-order-conditions.json', {cache: 'no-store', credentials: 'same-origin'})
+      .then(response => response.ok ? response.json() : {}).then(payload => payload.stores || {}).catch(() => ({}));
+    return Promise.all([loadPublicOrderRoutes(), publicDeliveryConditions]).then(([records, conditions]) => {
+      const id = String(detail.id || detail.store_id || '');
+      const routes = detail.routes || [];
+      const additions = (records.get(id) || []).filter(route => !routes.some(existing => existing.key === route.key));
+      const facts = conditions[id];
+      if (!additions.length && !facts) return detail;
+      return {...detail, routes: [...routes, ...additions].map(route => {
+        const value = facts?.[route.key];
+        return route.enabled === true && value?.storeUrl === route.url
+          ? {...route, deliveryConditions: value} : route;
+      })};
+    });
+  }
+
+  function withPublicOrderCatalog(stores) {
+    if (!SHOW_DELIVERY_ORDER_DATA || !Array.isArray(stores)) return stores;
+    return loadPublicOrderRoutes().then(records => stores.map(store => {
+      const additions = records.get(String(store.id || store.store_id || '')) || [];
+      if (!additions.length) return store;
+      return {...store, channelKeys: [...new Set([...(store.channelKeys || []), ...additions.map(route => route.key)])]};
+    }));
   }
   function withVerifiedDirectOrderHours(payload) {
     if (IS_GOHEUNG || !payload?.stores) return payload;
@@ -444,10 +494,10 @@
 
   const catalog = options => IS_GOHEUNG
     ? goheungCatalog().then(payload => customerVisibleStores(payload.stores))
-    : Promise.all([request('/api/catalog', {cacheKey: 'catalog', ...options}),nativeCatalog()]).then(([stores,published])=>customerVisibleStores(mergeNativeCatalog(stores,published)));
+    : Promise.all([request('/api/catalog', {cacheKey: 'catalog', ...options}),nativeCatalog()]).then(([stores,published])=>customerVisibleStores(mergeNativeCatalog(stores,published))).then(withPublicOrderCatalog);
   const catalogBootstrap = options => IS_GOHEUNG
     ? goheungCatalog().then(payload => customerVisibleStores(payload.stores))
-    : request('/api/catalog/bootstrap', {cacheKey: 'catalog-bootstrap', ...options}).then(customerVisibleStores);
+    : request('/api/catalog/bootstrap', {cacheKey: 'catalog-bootstrap', ...options}).then(customerVisibleStores).then(withPublicOrderCatalog);
   const services = options => IS_GOHEUNG
     ? goheungCatalog().then(payload => customerVisibleServices(payload.services || {}))
     : request('/api/services', {cacheKey: 'services', ...options}).then(customerVisibleServices);
@@ -461,7 +511,7 @@
     return Promise.all([
       request(`/api/store/${id}`, {cacheKey: `detail:${id}`, ...options}).catch(error=>{if(error.status===404)return null;throw error;}),
       nativeStoreDetail(id).catch(error=>{console.warn('자체 게시 내용 확인 실패',error);return null;})
-    ]).then(([base,patch])=>{if(!base&&!patch)throw new Error('가게 상세자료를 찾지 못했습니다.');return withVerifiedDirectOrderDetail(mergeNativeDetail(base,patch));});
+    ]).then(([base,patch])=>{if(!base&&!patch)throw new Error('가게 상세자료를 찾지 못했습니다.');return withPublicOrderRoutes(withVerifiedDirectOrderDetail(mergeNativeDetail(base,patch)));});
   };
   const menu = (storeId, options = {}) => {
     const id = customerVisibleStoreId(storeId);

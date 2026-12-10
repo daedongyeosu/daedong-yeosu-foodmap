@@ -142,9 +142,7 @@ function rc6HeroOrderFooter(store){
   return `<span class="rc6-hero-order-method">${icon}<b>${escapeHtml(item.label)}</b></span>`;
  }).join('');
  const density=methods.length>=4?'dense':'normal';
- const mobileColumns=externalKeys.length?Math.min(3,methods.length):methods.length;
- const desktopColumns=externalKeys.length?Math.min(4,methods.length):methods.length;
- return methods.length?`<span class="rc6-hero-order-footer" data-order-density="${density}" style="--rc6-order-count:${desktopColumns};--rc6-mobile-order-count:${mobileColumns}" aria-label="이 가게에서 주문 가능한 주문 방법: ${escapeHtml(labels)}">${items}</span>`:'';
+ return methods.length?`<span class="rc6-hero-order-footer" data-order-density="${density}" style="--rc6-order-count:${methods.length}" aria-label="이 가게에서 주문 가능한 주문 방법: ${escapeHtml(labels)}">${items}</span>`:'';
 }
 function rc6HeroSpecialFooter(){return '<span class="rc6-hero-order-footer rc6-hero-info-footer" aria-hidden="true"><span>여수 지역 소식 · 자세히 보기</span></span>';}
 function rc6ManagedStoreHeroEntries(){

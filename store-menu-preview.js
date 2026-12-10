@@ -6,8 +6,22 @@
   const menuOrderLinkRequests = new Map();
   let menuOrderLinkIndex;
   let menuOrderSelection = 0;
+  const SHOW_MENU_PRICE_COMPARISON = (["daedongmap.com","www.daedongmap.com"].includes(window.location?.hostname) || (['127.0.0.1', 'localhost', '[::1]'].includes(window.location?.hostname) && window.DAEDONG_MENU_COMPARISON_PREVIEW === true));
+  const MENU_PRICE_NOTICE_KEY = 'daedongMenuPriceNoticeSeenV1';
+  let menuPriceNoticeShown = false;
+  const MENU_PRICE_APP_LABELS = {
+    mukkebi: '먹깨비',
+    ddangyo: '땡겨요',
+    baemin: '배달의민족',
+    coupang: '쿠팡이츠',
+    yogiyo: '요기요'
+  };
+  const menuPriceFormatter = new Intl.NumberFormat('ko-KR');
+  const menuPriceDateFormatter = new Intl.DateTimeFormat('ko-KR', {timeZone: 'Asia/Seoul', dateStyle: 'medium'});
+  const menuPriceRequests = new Map();
+  let activeMenuCardPrices = null;
   const MENU_ORDER_LINK_ROOT = 'data/menu-order-links/';
-  const MENU_ORDER_LINK_VERSION = '20261210-interim-menu-1';
+  const MENU_ORDER_LINK_VERSION = '20261211-menu-price-order-1';
   const MENU_ORDER_LINK_HOSTS = {
     baemin: ['www.baemin.com', 's.baemin.com'],
     coupang: ['web.coupangeats.com'],
@@ -54,6 +68,29 @@
     "'": '&#39;',
     '"': '&quot;'
   })[char]);
+
+  function showMenuPriceNotice(preview) {
+    const dialog = preview?.querySelector('[data-menu-price-notice]');
+    if (!dialog || !dialog.isConnected || dialog.closest('[hidden]') || menuPriceNoticeShown ||
+        typeof dialog.showModal !== 'function') return;
+    try {
+      if (window.localStorage.getItem(MENU_PRICE_NOTICE_KEY) === '1') return;
+    } catch {
+      // Keep the one-time notice available when browser storage is restricted.
+    }
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') event.stopPropagation();
+    });
+    dialog.addEventListener('close', () => {
+      try {
+        window.localStorage.setItem(MENU_PRICE_NOTICE_KEY, '1');
+      } catch {
+        // The in-memory flag still prevents repeats on this page.
+      }
+    }, {once: true});
+    dialog.showModal();
+    menuPriceNoticeShown = true;
+  }
 
   function isQuarantinedMenuImage(value) {
     const clean = String(value || '').split(/[?#]/, 1)[0].replace(/\\/g, '/');
@@ -189,7 +226,7 @@
         ${entryImage ? `<img src="${escapeMenuHtml(entryImage)}" alt="" data-photo-kind="menu-entry" data-photo-store-id="${escapeMenuHtml(storeId)}">` : ''}
         <span>
           <b>음식보기</b>
-          <small>사진과 설명으로 전체 메뉴 미리보기 · 가격 미표시</small>
+          <small>${SHOW_MENU_PRICE_COMPARISON ? '사진과 메뉴별 주문앱 가격 비교' : '사진과 설명으로 전체 메뉴 미리보기 · 가격 미표시'}</small>
         </span>
         <strong>메뉴 보기 ›</strong>
       </button>
@@ -256,6 +293,20 @@
       menuOrderLinkRequests.set(id, pending);
     }
     return menuOrderLinkRequests.get(id);
+  }
+
+  function loadMenuPriceComparison(storeId) {
+    if (!SHOW_MENU_PRICE_COMPARISON || !/^[a-f0-9]{14,16}$/i.test(storeId)) return Promise.resolve(null);
+    if (!menuPriceRequests.has(storeId)) {
+      const request = loadMenuOrderLinkIndex().then(async index => {
+        if (!Array.isArray(index?.storesWithPrices) || !index.storesWithPrices.includes(storeId)) return null;
+        const response = await fetch(`data/menu-order-prices/${storeId}.json`, {cache: 'no-store'});
+        const data = response.ok ? await response.json() : null;
+        return data?.storeId === storeId ? data : null;
+      }).catch(() => null).finally(() => menuPriceRequests.delete(storeId));
+      menuPriceRequests.set(storeId, request);
+    }
+    return menuPriceRequests.get(storeId);
   }
 
   async function loadCoupangMenuAdditions(storeId) {
@@ -328,10 +379,10 @@
     return channel?.url || channel?.appLink || '';
   }
 
-  function menuLinksForStore(store, item, data) {
+  function menuLinksForStore(store, item, data, includeMobileLinks = false) {
     const links = selectedMenuOrderLinks(item, data.menus);
     const channels = orderChannels(store);
-    const android = /Android/i.test(window.navigator?.userAgent || '');
+    const android = includeMobileLinks || /Android/i.test(window.navigator?.userAgent || '');
     if (data.baeminStoreUrl && links.baemin &&
         data.baeminStoreUrl !== channelUrl(channels.externalOrder?.baemin)) {
       delete links.baemin;
@@ -518,7 +569,7 @@
     return resolveStoreChannels(store) || {primaryOrder: {}, externalOrder: {}};
   }
 
-  function primaryOrderMarkup(store, menuLinks) {
+  function primaryOrderMarkup(store, menuLinks, excludeComparisonApps = false) {
     const channels = orderChannels(store);
     const definitions = [
       ['direct', channels.primaryOrder?.directOrder, '가게바로주문 결제하기', '가게가 등록한 주문 페이지로 이동'],
@@ -530,8 +581,9 @@
       ['phone', channels.primaryOrder?.phoneOrder, '전화주문하기', '통화 중에도 이 메뉴를 계속 볼 수 있어요']
     ];
     const available = definitions.filter(([key, channel]) =>
+      !(excludeComparisonApps && (key === 'mukkebi' || key === 'ddangyo')) &&
       Boolean(menuLinks?.[key] || (channel && (channelUrl(channel) || channel.phone))));
-    if (!available.length) return '<p class="menu-order-empty">현재 연결된 주문방법을 확인 중입니다.</p>';
+    if (!available.length) return excludeComparisonApps ? '' : '<p class="menu-order-empty">현재 연결된 주문방법을 확인 중입니다.</p>';
     return available.map(([key, channel, label, note]) => {
       const menuHref = menuLinks?.[key];
       const rawHref = menuHref || (key === 'phone' ? phoneHref(channel) : channelUrl(channel));
@@ -556,6 +608,98 @@
           <strong>›</strong>
         </a>
       `;
+    }).join('');
+  }
+
+  function formattedMenuAppPrice(prices, key, link) {
+    return formatMenuAppAmount(link && prices?.prices?.[key]?.[link]);
+  }
+
+  function formatMenuAppAmount(amount) {
+    if (Number.isSafeInteger(amount) && amount > 0) return `${menuPriceFormatter.format(amount)}원`;
+    if (Number.isSafeInteger(amount?.min) && Number.isSafeInteger(amount?.max) &&
+        amount.min > 0 && amount.max > amount.min) return `${menuPriceFormatter.format(amount.min)}~${menuPriceFormatter.format(amount.max)}원`;
+    return '';
+  }
+
+  function priceCheckedLabel(value) {
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? `${menuPriceDateFormatter.format(timestamp)} 확인` : '';
+  }
+
+  function menuAppPrice(prices, key, link, item, channel) {
+    const amount = formattedMenuAppPrice(prices, key, link);
+    if (amount) return {amount, checked: priceCheckedLabel(prices?.priceCheckedAt?.[key]?.[link] || prices?.checkedAt?.[key])};
+    const catalog = prices?.catalogPrices?.[key];
+    if (!item || !catalog || catalog.storeUrl !== channelUrl(channel)) return {};
+    const entries = (item.__sourceIds || [item.id]).map(id => catalog.items?.[id]).filter(entry => entry?.name === item.name)
+      .map(entry => ({amount: formatMenuAppAmount(entry.amount),
+        checkedAt: entry.checkedAt})).filter(entry => entry.amount);
+    const amounts = new Set(entries.map(entry => entry.amount));
+    if (amounts.size !== 1) return {};
+    entries.sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt));
+    return {amount: entries[0].amount, checked: priceCheckedLabel(entries[0].checkedAt)};
+  }
+
+  function knownProductionMenuLinks(store, linkItem) {
+    if (!linkItem) return {};
+    const channels = orderChannels(store);
+    const knownLinks = {};
+    const baeminUrl = window.daedongBaeminSelectedMenus?.href(store.id, linkItem, channelUrl(channels.externalOrder?.baemin));
+    if (baeminUrl) knownLinks.baemin = baeminUrl;
+    for (const [key, channel] of [
+      ['mukkebi', channels.primaryOrder?.mukkebi],
+      ['ddangyo', channels.primaryOrder?.ddangyo],
+      ['yogiyo', channels.externalOrder?.yogiyo],
+      ['coupang', channels.externalOrder?.coupangEats]
+    ]) {
+      const link = window.daedongProviderMenuLinks?.href(store.id, key, linkItem, channelUrl(channel));
+      if (link) knownLinks[key] = link;
+    }
+    return knownLinks;
+  }
+
+  function menuPriceChannels(store) {
+    const {primaryOrder, externalOrder} = orderChannels(store);
+    return {
+      mukkebi: primaryOrder?.mukkebi, ddangyo: primaryOrder?.ddangyo,
+      baemin: externalOrder?.baemin, coupang: externalOrder?.coupangEats, yogiyo: externalOrder?.yogiyo
+    };
+  }
+
+  function menuPriceComparisonMarkup(store, menuLinks, prices, loading = false, priceLinks = menuLinks, item = null) {
+    const channels = menuPriceChannels(store);
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Seoul'}).format(new Date());
+    return Object.entries(MENU_PRICE_APP_LABELS).map(([key, label]) => {
+      const channel = channels[key];
+      const detail = menuLinks?.[key];
+      const href = loading ? '' : detail || channelUrl(channel);
+      const {amount, checked} = menuAppPrice(prices, key, priceLinks?.[key], item, channel);
+      const hasRoute = href || priceLinks?.[key];
+      const price = amount || (loading ? '확인 중' : hasRoute ? '가격 확인 필요' : '연결 없음');
+      const benefit = prices?.benefits?.[key];
+      const benefitVisible = benefit && (!benefit.startsAt || benefit.startsAt <= today) &&
+        (!benefit.endsAt || today <= benefit.endsAt);
+      const target = loading ? '주문 경로 확인 중' : detail ? '메뉴 상세로 이동' : href ? '가게에서 메뉴 선택' : '주문 경로 없음';
+      const appAssets = {baemin: 'baemin.jpg', coupang: 'coupang-eats.jpg', yogiyo: 'yogiyo.jpg'};
+      const appIcon = channelIcon(key, channel) || (appAssets[key] ? `<img src="assets/${appAssets[key]}" alt="">` : '');
+      const publicApp = key === 'mukkebi' || key === 'ddangyo';
+      const className = `menu-price-row${publicApp ? ' menu-price-row-public' : ''}`;
+      const lines = (channelUrl(channel) || hasRoute) && typeof rc3OrderConditionLines === 'function'
+        ? rc3OrderConditionLines(rc3StoreOrderDetails(store, key)) : [];
+      const conditions = lines.length ? `<small class="menu-price-row-conditions" data-menu-order-conditions>
+        ${lines.map(line => `<span title="${escapeMenuHtml(line.title)}">${escapeMenuHtml(line.text)}</span>`).join('')}
+      </small>` : '';
+      const benefitText = benefitVisible ? `<small>${escapeMenuHtml(benefit.label)}</small>` : '';
+      const notes = conditions || benefitText
+        ? `<span class="menu-price-row-notes">${conditions}${benefitText}</span>` : '';
+      const content = `
+        ${appIcon ? `<span class="menu-price-row-icon">${appIcon}</span>` : ''}
+        <span class="menu-price-row-label"><b>${label}</b>${notes}</span>
+        <span class="menu-price-row-amount"><strong>${price}</strong><small>${target}</small>${checked ? `<small>${checked}</small>` : ''}</span>`;
+      if (!href) return `<div class="${className}">${content}</div>`;
+      const orderAttribute = publicApp ? 'data-menu-order' : 'data-menu-external-key';
+      return `<a class="${className}" data-menu-price-app="${key}" ${orderAttribute}="${key}" href="${escapeMenuHtml(href)}" target="_blank" rel="noopener">${content}</a>`;
     }).join('');
   }
 
@@ -658,6 +802,46 @@
     `;
   }
 
+  function menuCardPriceRows(menuId) {
+    const prices = activeMenuCardPrices?.items.get(menuId);
+    return Object.entries(MENU_PRICE_APP_LABELS).map(([key, label]) => {
+      const {amount: price, checked} = prices?.[key] || {};
+      const hasRoute = Object.hasOwn(prices || {}, key) || channelUrl(activeMenuCardPrices?.channels[key]);
+      const status = activeMenuCardPrices ? (hasRoute ? '미확인' : '연결 없음') : '확인 중';
+      return `<div class="store-menu-card-price-row" data-menu-card-price-app="${key}">
+        <dt>${key === 'baemin' ? '배민' : label}</dt>
+        <dd${price ? '' : ' class="is-unconfirmed"'}${checked ? ` title="${checked}"` : ''}>${price || status}</dd>
+      </div>`;
+    }).join('');
+  }
+
+  function menuCardPriceMarkup(item, descriptionId = '') {
+    return `<dl class="store-menu-card-prices"${descriptionId ? ` id="${descriptionId}"` : ''} data-menu-card-prices="${escapeMenuHtml(item.id)}">
+      ${menuCardPriceRows(String(item.id))}
+    </dl>`;
+  }
+
+  function loadMenuCardPrices(preview, store, menu) {
+    void Promise.all([loadMenuOrderLinks(store.id), loadMenuPriceComparison(store.id)]).then(([links, prices]) => {
+      if (!preview.isConnected || preview.closest('[hidden]') || activeMenu !== menu) return;
+      const items = new Map();
+      const channels = menuPriceChannels(store);
+      if (prices || links) {
+        for (const item of menu.items.flatMap(entry => entry.__variants?.length ? entry.__variants : [entry])) {
+          const menuLinks = {...knownProductionMenuLinks(store, item),
+            ...(links ? menuLinksForStore(store, item, links, true) : {})};
+          items.set(String(item.id), Object.fromEntries(Object.entries(channels)
+            .filter(([key, channel]) => menuLinks[key] || channelUrl(channel))
+            .map(([key, channel]) => [key, menuAppPrice(prices, key, menuLinks[key], item, channel)])));
+        }
+      }
+      activeMenuCardPrices = {items, channels};
+      for (const list of preview.querySelectorAll('[data-menu-card-prices]')) {
+        list.innerHTML = menuCardPriceRows(list.dataset.menuCardPrices);
+      }
+    });
+  }
+
   function menuCardMarkup(item, query = '') {
     const searchText = `${item.name} ${item.description} ${item.category} ${item.__searchText || ''}`.toLowerCase();
     const photo = item.image
@@ -669,14 +853,19 @@
       `
       : '';
     const textOnlyClass = item.image ? '' : ' is-text-only';
+    const showPrices = SHOW_MENU_PRICE_COMPARISON;
+    const priceItem = showPrices && (item.__variants?.length === 1 ? item.__variants[0] : item);
+    const priceDescriptionId = showPrices && !(item.__variants?.length > 1) ? `menu-card-prices-${escapeMenuHtml(item.id)}` : '';
+    const priceDescription = priceDescriptionId ? ` aria-describedby="${priceDescriptionId}"` : '';
     return `
-      <article class="store-menu-card${textOnlyClass}" role="button" tabindex="0" aria-label="${escapeMenuHtml(item.name)} 주문방법 보기" data-menu-card data-menu-select data-menu-id="${escapeMenuHtml(item.id)}" data-category="${escapeMenuHtml(item.category)}" data-search="${escapeMenuHtml(searchText)}" data-menu-has-photo="${item.image ? 'true' : 'false'}">
+      <article class="store-menu-card${textOnlyClass}" role="button" tabindex="0" aria-label="${escapeMenuHtml(item.name)} 주문방법 보기"${priceDescription} data-menu-card data-menu-select data-menu-id="${escapeMenuHtml(item.id)}" data-category="${escapeMenuHtml(item.category)}" data-search="${escapeMenuHtml(searchText)}" data-menu-has-photo="${item.image ? 'true' : 'false'}">
         ${photo}
         <div class="store-menu-copy">
           ${item.adultOnly && !item.image ? '<span class="store-menu-age-badge">19세 이상</span>' : ''}
           <p>${highlightedMenuHtml(item.category, query)}</p>
           <h3>${highlightedMenuHtml(item.name, query)}</h3>
           ${item.description ? `<div>${highlightedMenuHtml(item.description, query)}</div>` : ''}
+          ${priceDescriptionId ? menuCardPriceMarkup(priceItem, priceDescriptionId) : ''}
           <span class="store-menu-card-action"><b>이 메뉴 주문하기</b><i aria-hidden="true">›</i></span>
         </div>
         ${menuVariantsMarkup(item)}
@@ -718,6 +907,7 @@
   function menuVariantsMarkup(item) {
     const seen = new Set();
     const variants = (item.__variants || []).filter(variant => {
+      if (SHOW_MENU_PRICE_COMPARISON) return true;
       // Do not suppress variants if a later API schema adds distinct options.
       const key = JSON.stringify(Object.fromEntries(Object.entries(variant)
         .filter(([field]) => !['id', 'itemId', 'storeId', 'store_id'].includes(field) && !field.startsWith('__'))));
@@ -727,10 +917,11 @@
     });
     if (variants.length < 2) return '';
     return `<details class="store-menu-variants" data-menu-variants>
-      <summary>용량·구성 및 사진 보기</summary>
+      <summary>${SHOW_MENU_PRICE_COMPARISON ? '용량·구성별 앱 가격 보기' : '용량·구성 및 사진 보기'}</summary>
       <ul>${variants.map(variant => `<li>
         ${variant.image ? `<img data-menu-image-src="${escapeMenuHtml(variant.image)}" alt="${escapeMenuHtml(variant.name)}" width="720" height="546" loading="lazy" decoding="async">` : ''}
         <span><b>${escapeMenuHtml(variant.name)}</b>${variant.description ? `<small>${escapeMenuHtml(variant.description)}</small>` : ''}</span>
+        ${SHOW_MENU_PRICE_COMPARISON ? menuCardPriceMarkup(variant) : ''}
       </li>`).join('')}</ul>
       <small>용량·구성은 선택한 주문앱에서 확인해 주세요.</small>
     </details>`;
@@ -1077,7 +1268,7 @@
                 </button>
               `).join('')}
             </nav>
-            <p><span data-menu-result-label>전체 메뉴</span> <strong data-menu-result-count>${menu.items.length}</strong>개 · 가격은 표시하지 않습니다.</p>
+            <p><span data-menu-result-label>전체 메뉴</span> <strong data-menu-result-count>${menu.items.length}</strong>개 · ${SHOW_MENU_PRICE_COMPARISON ? '확인 당시 가격 · 옵션·배달비 별도' : '가격은 표시하지 않습니다.'}</p>
           </section>
 
           <p class="store-menu-photo-disclaimer">※ 음식 사진은 실제 조리된 음식과 다를 수 있습니다.</p>
@@ -1097,7 +1288,14 @@
 
         ${stickyOrderMarkup(store)}
 
-        <div class="menu-order-sheet" data-menu-order-sheet hidden>
+        ${SHOW_MENU_PRICE_COMPARISON ? `<dialog class="menu-price-notice-dialog" data-menu-price-notice
+          aria-labelledby="menuPriceNoticeTitle" aria-describedby="menuPriceNoticeText">
+          <h2 id="menuPriceNoticeTitle">메뉴 가격 안내</h2>
+          <p id="menuPriceNoticeText">맛지도는 주문앱별 메뉴 가격을 계속 업데이트하고 있어요. 표시된 가격은 확인 당시 기준이에요. 주문 전 해당 앱에서 최종 가격을 확인해 주세요.</p>
+          <form method="dialog"><button type="submit" autofocus>확인</button></form>
+        </dialog>` : ''}
+
+        <div class="menu-order-sheet${SHOW_MENU_PRICE_COMPARISON ? ' menu-order-sheet-prices' : ''}" data-menu-order-sheet hidden>
           <button class="menu-order-sheet-backdrop" type="button" data-menu-order-sheet-close aria-label="주문방법 선택 닫기"></button>
           <section class="menu-order-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="selectedMenuOrderTitle">
             <header>
@@ -1120,6 +1318,10 @@
               <h3>어디서 주문할까요?</h3>
               <p>주문앱을 선택하면 메뉴 상세 또는 가게 화면이 열립니다.</p>
             </div>
+            ${SHOW_MENU_PRICE_COMPARISON ? `<div class="menu-price-comparison">
+              <div class="menu-price-heading"><h3>주문앱별 메뉴 가격</h3><p>가격과 주문 조건은 확인 당시 기준 · 옵션·배달비 별도</p></div>
+              <div class="menu-price-rows" data-menu-price-comparison></div>
+            </div>` : ''}
             <div class="menu-order-grid" data-menu-primary-orders>${primaryOrderMarkup(store)}</div>
             <div data-menu-secondary-orders>${otherOrderMarkup(store)}</div>
           </section>
@@ -1271,11 +1473,13 @@
       const menu = appendCoupangMenuAdditions(originalMenu, store, await additionsPromise);
       activeStore = store;
       activeMenu = orderedMenu(menu);
+      activeMenuCardPrices = null;
       activeMenuById = new Map(activeMenu.items.flatMap(item => (
         (item.__sourceIds || [item.id]).map(id => [String(id || ''), item])
       )));
       overlay.innerHTML = previewMarkup(activeMenu, store);
       const preview = overlay.querySelector('.store-menu-preview');
+      if (SHOW_MENU_PRICE_COMPARISON) loadMenuCardPrices(preview, store, activeMenu);
       const scrollRoot = overlay.querySelector('.store-menu-scroll');
       observeMenuImages(preview, {reset: true});
       scheduleProgressiveMenuCards(preview, initialMenuItems(activeMenu));
@@ -1301,6 +1505,7 @@
           preview.querySelector('[data-menu-preview-close]')?.focus({preventScroll: true});
         });
       });
+      if (!options.returnState) window.requestAnimationFrame(() => showMenuPriceNotice(preview));
       return preview;
     } catch (error) {
       overlay.innerHTML = `
@@ -1331,6 +1536,7 @@
     document.body.classList.remove('store-menu-open');
     activeStore = null;
     activeMenu = null;
+    activeMenuCardPrices = null;
     activeMenuById = new Map();
     menuCloseTouches.clear();
     lastMenuSelection = null;
@@ -1348,9 +1554,7 @@
       (candidate.__sourceIds || [candidate.id]).some(id => String(id) === String(requestedVariantId)));
     const item = variant || family;
     if (!preview || !sheet || !item) return;
-    // A grouped card needs an explicit variant to open a dish link.
-    const linkItem = variant || (family.__variants?.length === 1 ? family.__variants[0] :
-      family.__variants?.length ? null : item);
+    const linkItem = variant || (family?.__variants?.length === 1 ? family.__variants[0] : item);
     const image = sheet.querySelector('[data-selected-menu-image]');
     const selected = sheet.querySelector('.menu-order-selected');
     const category = sheet.querySelector('[data-selected-menu-category]');
@@ -1373,42 +1577,46 @@
     const selection = ++menuOrderSelection;
     const primary = sheet.querySelector('[data-menu-primary-orders]');
     const secondary = sheet.querySelector('[data-menu-secondary-orders]');
-    const channels = orderChannels(store);
-    const knownLinks = {};
-    const baeminUrl = window.daedongBaeminSelectedMenus?.href(store.id, linkItem, channelUrl(channels.externalOrder?.baemin));
-    if (baeminUrl) knownLinks.baemin = baeminUrl;
-    for (const [key, channel] of [
-      ['mukkebi', channels.primaryOrder?.mukkebi],
-      ['ddangyo', channels.primaryOrder?.ddangyo],
-      ['yogiyo', channels.externalOrder?.yogiyo],
-      ['coupang', channels.externalOrder?.coupangEats]
-    ]) {
-      const link = window.daedongProviderMenuLinks?.href(store.id, key, linkItem, channelUrl(channel));
-      if (link) knownLinks[key] = link;
-    }
-    if (primary) primary.innerHTML = primaryOrderMarkup(store, knownLinks);
-    if (secondary) secondary.innerHTML = otherOrderMarkup(store, knownLinks);
-    if (linkItem) void loadMenuOrderLinks(store.id).then(data => {
-      if (!data || selection !== menuOrderSelection || sheet.hidden || !sheet.isConnected) return;
-      const links = menuLinksForStore(store, linkItem, data);
-      if (Object.keys(links).every(key => knownLinks[key])) return;
-      const menuLinks = {...links, ...knownLinks};
-      if (primary) primary.innerHTML = primaryOrderMarkup(store, menuLinks);
-      if (secondary) {
-        const wasExpanded = secondary.querySelector('[data-menu-other-toggle]')?.getAttribute('aria-expanded') === 'true';
-        secondary.innerHTML = otherOrderMarkup(store, menuLinks);
-        if (wasExpanded) {
-          const toggle = secondary.querySelector('[data-menu-other-toggle]');
-          const list = secondary.querySelector('[data-menu-other-list]');
-          if (toggle && list) {
-            toggle.setAttribute('aria-expanded', 'true');
-            toggle.classList.add('is-expanded');
-            toggle.querySelector('[data-menu-other-label]').textContent = '다른 주문앱 접기';
-            list.hidden = false;
+    const comparison = sheet.querySelector('[data-menu-price-comparison]');
+    if (comparison) {
+      comparison.innerHTML = menuPriceComparisonMarkup(store, null, null, true);
+      primary.innerHTML = primaryOrderMarkup(store, null, true);
+      secondary.replaceChildren();
+      const comparisonItem = item === family && family.__variants?.length > 1 ? null : linkItem;
+      const knownLinks = knownProductionMenuLinks(store, comparisonItem);
+      void Promise.all([loadMenuOrderLinks(store.id), loadMenuPriceComparison(store.id)]).then(([data, prices]) => {
+        if (selection !== menuOrderSelection || sheet.hidden || !sheet.isConnected) return;
+        const links = data && comparisonItem ? menuLinksForStore(store, comparisonItem, data) : null;
+        const priceLinks = data && comparisonItem ? menuLinksForStore(store, comparisonItem, data, true) : null;
+        comparison.innerHTML = menuPriceComparisonMarkup(store, {...links, ...knownLinks}, prices, false,
+          {...knownLinks, ...priceLinks}, comparisonItem);
+      });
+    } else {
+      const knownLinks = knownProductionMenuLinks(store, family.__variants?.length > 1 && !variant ? null : linkItem);
+      if (primary) primary.innerHTML = primaryOrderMarkup(store, knownLinks);
+      if (secondary) secondary.innerHTML = otherOrderMarkup(store, knownLinks);
+      if (linkItem && !(family.__variants?.length > 1 && !variant)) void loadMenuOrderLinks(store.id).then(data => {
+        if (!data || selection !== menuOrderSelection || sheet.hidden || !sheet.isConnected) return;
+        const links = menuLinksForStore(store, linkItem, data);
+        if (Object.keys(links).every(key => knownLinks[key])) return;
+        const menuLinks = {...links, ...knownLinks};
+        if (primary) primary.innerHTML = primaryOrderMarkup(store, menuLinks);
+        if (secondary) {
+          const wasExpanded = secondary.querySelector('[data-menu-other-toggle]')?.getAttribute('aria-expanded') === 'true';
+          secondary.innerHTML = otherOrderMarkup(store, menuLinks);
+          if (wasExpanded) {
+            const toggle = secondary.querySelector('[data-menu-other-toggle]');
+            const list = secondary.querySelector('[data-menu-other-list]');
+            if (toggle && list) {
+              toggle.setAttribute('aria-expanded', 'true');
+              toggle.classList.add('is-expanded');
+              toggle.querySelector('[data-menu-other-label]').textContent = '다른 주문앱 접기';
+              list.hidden = false;
+            }
           }
         }
-      }
-    });
+      });
+    }
     preview.querySelector('[data-menu-search]')?.blur();
     showMenuChrome(preview);
     lastMenuSelection = card;
@@ -1456,7 +1664,7 @@
     if (!item) return;
     const category = card.querySelector('.store-menu-copy p');
     const name = card.querySelector('.store-menu-copy h3');
-    const description = card.querySelector('.store-menu-copy div');
+    const description = card.querySelector('.store-menu-copy > div');
     if (category) category.innerHTML = highlightedMenuHtml(item.category, query);
     if (name) name.innerHTML = highlightedMenuHtml(item.name, query);
     if (description) description.innerHTML = highlightedMenuHtml(item.description, query);

@@ -100,7 +100,9 @@ jobs:
           SERVER_PID=$!
           trap 'kill "$SERVER_PID"' EXIT
           BASE_URL=http://127.0.0.1:4173 node scripts/browser-mukkebi-safe-fresh-entry.mjs
-      - name: Verify all menu prices and membership labels stay hidden
+      - name: Verify approved menu comparison and unchanged production services
+        run: node scripts/browser-production-menu-comparison.cjs
+      - name: Verify raw menu prices and membership labels stay hidden
         run: |
           python3 -m http.server 4173 >/tmp/daedong-menu-privacy-server.log 2>&1 &
           SERVER_PID=$!

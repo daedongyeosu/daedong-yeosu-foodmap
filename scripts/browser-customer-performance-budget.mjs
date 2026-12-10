@@ -311,6 +311,11 @@ try {
   report.measurements.progressiveMenuChunkAfterScroll = report.measurements.menuCardsAfterScroll
     > report.measurements.menuCardsAtReady;
 
+  const priceNotice = page.locator('[data-menu-price-notice]');
+  if (await priceNotice.count() && !(await page.evaluate(() => localStorage.getItem('daedongMenuPriceNoticeSeenV1')))) {
+    await priceNotice.getByRole('button', {name: '확인'}).click({timeout: 10000});
+  }
+
   const menuCloseStartedAt = performance.now();
   menuImageCancellationExpected = true;
   await page.locator('[data-store-menu-overlay]:not([hidden]) [data-menu-preview-close]').last().dispatchEvent('pointerdown', {

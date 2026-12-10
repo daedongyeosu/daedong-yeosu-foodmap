@@ -46,7 +46,11 @@ jobs:
         env:
           BASE_URL: https://daedongmap.com
         run: node scripts/browser-yeosu-life-chak.mjs
-      - name: Verify deployed menu prices and membership labels stay hidden
+      - name: Verify deployed menu price comparison and order terms
+        env:
+          BASE_URL: https://daedongmap.com
+        run: node scripts/browser-production-menu-comparison.cjs
+      - name: Verify deployed raw menu prices and membership labels stay hidden
         env:
           BASE_URL: https://daedongmap.com
         run: node scripts/browser-global-menu-price-hide.mjs

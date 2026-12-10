@@ -31,6 +31,12 @@ const check = async (condition, message) => {
 };
 
 try {
+  const rawMenuText = () => page.locator('.store-menu-preview').evaluate(menu => {
+    const source = menu.cloneNode(true);
+    source.querySelectorAll('[data-menu-card-prices], [data-menu-price-comparison], [data-menu-price-notice]').forEach(element => element.remove());
+    return source.textContent;
+  });
+  await page.addInitScript(() => localStorage.setItem('daedongMenuPriceNoticeSeenV1', '1'));
   await page.goto(baseURL, {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#storeGrid .store-card', {timeout: 15000});
   await page.waitForFunction(() => typeof fxStoreById === 'function' && typeof openStore === 'function');
@@ -51,8 +57,8 @@ try {
     `우사골설렁탕의 전체 메뉴가 중복 없이 표시됨: ${uniqueNames.size}/${total}`);
   const menuSnapshot = await page.evaluate(() => window.daedongMenuPreviewState?.capture?.() || null).catch(() => null);
   report.menuSnapshot = menuSnapshot;
-  const text = await page.locator('.store-menu-preview').innerText();
-  await check(!/(?:\d{1,3}(?:,\d{3})+|\d+)\s*(?:원|₩|KRW|USD)/i.test(text), '메뉴 화면에 가격이 전혀 표시되지 않음');
+  const text = await rawMenuText();
+  await check(!/(?:\d{1,3}(?:,\d{3})+|\d+)\s*(?:원|₩|KRW|USD)/i.test(text), '검증된 가격 비교 영역 밖에 원본 메뉴 가격이 표시되지 않음');
 
   await page.locator('[data-menu-search]').fill('설렁탕');
   await page.waitForFunction(() => [...document.querySelectorAll('[data-menu-card]:not([hidden]) h3')]
@@ -70,9 +76,9 @@ try {
   await page.waitForSelector('#modal:not([hidden]) .store-detail[data-store-id="68ba9ebef219905e"]', {timeout: 5000});
   await page.locator('[data-store-menu-preview="68ba9ebef219905e"]').click();
   await page.waitForSelector('.store-menu-preview', {timeout: 5000});
-  const membershipText = await page.locator('.store-menu-preview').innerText();
+  const membershipText = await rawMenuText();
   await check(!/(?:와우|wow)\s*회원/iu.test(membershipText), '모든 메뉴에서 와우회원 표시를 제거');
-  await check(!/(?:\d{1,3}(?:,\d{3})+|\d+)\s*(?:원|₩|KRW|USD)/i.test(membershipText), '와우회원 원본이 있던 가게에서도 가격을 표시하지 않음');
+  await check(!/(?:\d{1,3}(?:,\d{3})+|\d+)\s*(?:원|₩|KRW|USD)/i.test(membershipText), '와우회원 원본이 있던 가게에서도 검증된 비교 영역 밖에 원본 가격이 표시되지 않음');
   await page.screenshot({path: 'browser-global-menu-price-hide.png', fullPage: false});
   report.success = report.errors.length === 0;
 } catch (error) {

@@ -344,11 +344,15 @@ try {
   const menuPreview = menuPage.locator(`[data-store-menu-overlay]:not([hidden]) .store-menu-preview[data-store-id="${menuStoreId}"]`);
   await menuPreview.waitFor({state: 'visible', timeout: 10000});
   const menuTarget = menuPreview.locator('[data-menu-id="menu-11"]');
+  const priceNotice = menuPreview.locator('[data-menu-price-notice]');
+  if (await priceNotice.count() && !(await menuPage.evaluate(() => localStorage.getItem('daedongMenuPriceNoticeSeenV1')))) {
+    await priceNotice.getByRole('button', {name: '확인'}).click({timeout: 10000});
+  }
   await menuTarget.scrollIntoViewIfNeeded();
   await menuTarget.click();
   const orderSheet = menuPreview.locator('[data-menu-order-sheet]:not([hidden])');
   await orderSheet.waitFor({state: 'visible', timeout: 5000});
-  await orderSheet.locator('[data-menu-other-toggle]').click();
+  if (!(await priceNotice.count())) await orderSheet.locator('[data-menu-other-toggle]').click();
   await menuPage.evaluate(() => {
     window.__exactReturnLaunches = [];
     window.daedongLaunchMobileRoute = (key, href) => {

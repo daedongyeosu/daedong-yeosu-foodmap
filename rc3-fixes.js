@@ -422,7 +422,7 @@ function rc3OrderConditionLines(details) {
 function rc3StoreOrderDetailsMarkup(store, key) {
   if (!RC3_DELIVERY_DETAIL_APPS.includes(key)) return '';
   const details = rc3StoreOrderDetails(store, key);
-  if (!details && !["daedongmap.com","www.daedongmap.com","127.0.0.1","localhost","[::1]"].includes(window.location?.hostname)) return '';
+  if (!details && !(["daedongmap.com","www.daedongmap.com"].includes(window.location?.hostname) || (['127.0.0.1', 'localhost', '[::1]'].includes(window.location?.hostname) && window.DAEDONG_MENU_COMPARISON_PREVIEW === true))) return '';
   return '<small class="rc3-store-order-details" data-store-order-details="' + key + '">' +
     rc3OrderConditionLines(details).map(line =>
       '<span title="' + escapeHtml(line.title) + '">' + escapeHtml(line.text) + '</span>').join('') + '</small>';

@@ -3,7 +3,7 @@
 (() => {
   const ACTIVE_REGION = window.DAEDONG_REGION || {code: 'yeosu'};
   const IS_GOHEUNG = ACTIVE_REGION.code === 'goheung';
-  const SHOW_DELIVERY_ORDER_DATA = ["daedongmap.com","www.daedongmap.com","127.0.0.1","localhost","[::1]"].includes(window.location?.hostname);
+  const SHOW_DELIVERY_ORDER_DATA = (["daedongmap.com","www.daedongmap.com"].includes(window.location?.hostname) || (['127.0.0.1', 'localhost', '[::1]'].includes(window.location?.hostname) && window.DAEDONG_MENU_COMPARISON_PREVIEW === true));
   const IS_OWNER_HOST = typeof location !== 'undefined' && location.origin === 'https://daedong-yeosu-admin.sisakim.chatgpt.site';
   const BASE_URL = IS_GOHEUNG ? '' : 'https://daedong-yeosu-data-api.sisakim.workers.dev';
   const GOHEUNG_CATALOG_URL = 'data/goheung-catalog.json';

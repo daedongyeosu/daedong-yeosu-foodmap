@@ -6,7 +6,7 @@
   const menuOrderLinkRequests = new Map();
   let menuOrderLinkIndex;
   let menuOrderSelection = 0;
-  const SHOW_MENU_PRICE_COMPARISON = ["daedongmap.com","www.daedongmap.com","127.0.0.1","localhost","[::1]"].includes(window.location?.hostname);
+  const SHOW_MENU_PRICE_COMPARISON = (["daedongmap.com","www.daedongmap.com"].includes(window.location?.hostname) || (['127.0.0.1', 'localhost', '[::1]'].includes(window.location?.hostname) && window.DAEDONG_MENU_COMPARISON_PREVIEW === true));
   const MENU_PRICE_NOTICE_KEY = 'daedongMenuPriceNoticeSeenV1';
   let menuPriceNoticeShown = false;
   const MENU_PRICE_APP_LABELS = {

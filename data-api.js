@@ -30,7 +30,7 @@
       directOrderVerified:true}]};
   }
   let publicOrderRoutes;
-  let publicDeliveryConditions;
+  const publicDeliveryConditionRequests = new Map();
   function loadPublicOrderRoutes() {
     const providerHosts = {
       baemin: ['s.baemin.com', 'www.baemin.com', 'baemin.me'],
@@ -52,12 +52,23 @@
       ]))).catch(() => new Map());
   }
 
+  function loadPublicDeliveryConditions(storeId) {
+    if (!/^[a-f0-9]{14,16}$/u.test(storeId)) return Promise.resolve({});
+    const bucket = storeId[0];
+    if (!publicDeliveryConditionRequests.has(bucket)) {
+      const request = fetch('data/delivery-store-order-conditions/' + bucket + '.json', {
+        cache: 'no-store', credentials: 'same-origin'
+      }).then(response => response.ok ? response.json() : {})
+        .then(payload => payload.stores || {}).catch(() => ({}));
+      publicDeliveryConditionRequests.set(bucket, request);
+    }
+    return publicDeliveryConditionRequests.get(bucket);
+  }
+
   function withPublicOrderRoutes(detail) {
     if (!SHOW_DELIVERY_ORDER_DATA) return detail;
-    publicDeliveryConditions ??= fetch('data/delivery-store-order-conditions.json', {cache: 'no-store', credentials: 'same-origin'})
-      .then(response => response.ok ? response.json() : {}).then(payload => payload.stores || {}).catch(() => ({}));
-    return Promise.all([loadPublicOrderRoutes(), publicDeliveryConditions]).then(([records, conditions]) => {
-      const id = String(detail.id || detail.store_id || '');
+    const id = String(detail.id || detail.store_id || '');
+    return Promise.all([loadPublicOrderRoutes(), loadPublicDeliveryConditions(id)]).then(([records, conditions]) => {
       const routes = detail.routes || [];
       const additions = (records.get(id) || []).filter(route => !routes.some(existing => existing.key === route.key));
       const facts = conditions[id];

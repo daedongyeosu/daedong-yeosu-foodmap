@@ -252,6 +252,10 @@ async function assertHaeinineMenuPreview(page) {
   await entry.tap();
   const preview = page.locator(`[data-store-menu-overlay]:not([hidden]) .store-menu-preview[data-store-id="${haeinineStoreId}"]`);
   await preview.waitFor({ state: 'visible', timeout: 10000 });
+  const priceNotice = preview.locator('[data-menu-price-notice]');
+  if (await priceNotice.count() && !(await page.evaluate(() => localStorage.getItem('daedongMenuPriceNoticeSeenV1')))) {
+    await priceNotice.getByRole('button', {name: '확인'}).click({timeout: 10000});
+  }
   const cards = await preview.locator('[data-menu-card]').evaluateAll(nodes => nodes.map(node => ({
     name: node.querySelector('h3')?.textContent?.trim() || '',
     image: node.querySelector('img')?.dataset.menuImageSrc || node.querySelector('img')?.getAttribute('src') || '',
@@ -260,8 +264,13 @@ async function assertHaeinineMenuPreview(page) {
   if (JSON.stringify(cards) !== JSON.stringify(expected)) {
     throw new Error(`해인이네 여서점: 음식 미리보기 7개 메뉴명·사진 구성이 다릅니다. ${JSON.stringify(cards)}`);
   }
-  if (await preview.getByText(/\d[\d,]*원/u).count()) {
-    throw new Error('해인이네 여서점: 고객 음식 미리보기에 가격이 표시됩니다.');
+  const rawCardText = await preview.locator('[data-menu-card]').evaluateAll(cards => cards.map(card => {
+    const source = card.cloneNode(true);
+    source.querySelector('[data-menu-card-prices]')?.remove();
+    return source.textContent;
+  }).join(' '));
+  if (/\d[\d,]*원/u.test(rawCardText)) {
+    throw new Error('해인이네 여서점: 검증된 비교 영역 밖에 원본 메뉴 가격이 표시됩니다.');
   }
   await page.screenshot({path: path.join(output, 'browser-haeinine-menu-preview.png'), fullPage: false});
   const closeButton = preview.locator('[data-menu-preview-close]').last();

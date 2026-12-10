@@ -298,11 +298,12 @@
   function loadMenuPriceComparison(storeId) {
     if (!SHOW_MENU_PRICE_COMPARISON || !/^[a-f0-9]{14,16}$/i.test(storeId)) return Promise.resolve(null);
     if (!menuPriceRequests.has(storeId)) {
-      const request = fetch(`data/menu-order-prices/${storeId}.json`, {cache: 'no-store'})
-        .then(response => response.ok ? response.json() : null)
-        .then(data => data?.storeId === storeId ? data : null)
-        .catch(() => null)
-        .finally(() => menuPriceRequests.delete(storeId));
+      const request = loadMenuOrderLinkIndex().then(async index => {
+        if (!Array.isArray(index?.storesWithPrices) || !index.storesWithPrices.includes(storeId)) return null;
+        const response = await fetch(`data/menu-order-prices/${storeId}.json`, {cache: 'no-store'});
+        const data = response.ok ? await response.json() : null;
+        return data?.storeId === storeId ? data : null;
+      }).catch(() => null).finally(() => menuPriceRequests.delete(storeId));
       menuPriceRequests.set(storeId, request);
     }
     return menuPriceRequests.get(storeId);

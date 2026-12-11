@@ -30,7 +30,7 @@ assert.match(rc6, /const density=methods\.length>=4\?'dense':'normal'/,
   '주문방법이 네 개 이상인 배너에는 좁은 화면용 레이아웃 표시가 필요합니다.');
 assert.match(rc6Css, /\.rc6-hero-order-footer\[data-order-density="dense"\] \.rc6-hero-order-method\{flex-direction:column/,
   '좁은 휴대전화에서는 아이콘과 주문방법명을 세로로 배치해야 합니다.');
-assert.match(rc6Css, /\.rc6-hero-order-footer\[data-order-density="dense"\] \.rc6-hero-order-method b\{overflow:visible;text-overflow:clip\}/,
+assert.match(rc6Css, /\.rc6-hero-order-footer\[data-order-density="dense"\] \.rc6-hero-order-method b\{max-width:100%;overflow:visible;text-overflow:clip;white-space:normal;word-break:keep-all;overflow-wrap:anywhere\}/,
   '전화주문과 브랜드앱 이름을 말줄임하면 안 됩니다.');
 assert.match(rc6Css, /\.rc6-store-hero-copy\{[^}]*top:clamp\(18px,5vw,42px\);transform:none/,
   '모든 메인배너의 가게명과 메뉴명은 음식 중앙이 아니라 왼쪽 위에 배치해야 합니다.');

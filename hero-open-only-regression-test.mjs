@@ -54,7 +54,13 @@ const withExternal = heroContext.rc6HeroOrderFooter({
 });
 assert.match(withExternal, /<b>mukkebi<\/b>.*<b>ddangyo<\/b>.*<b>phone<\/b>.*yogiyo\.png.*<b>yogiyo<\/b>.*baemin\.png.*<b>baemin<\/b>/);
 assert.doesNotMatch(withExternal, /coupang/);
-assert.match(withExternal, /--rc6-mobile-order-count:3/);
+assert.match(withExternal, /--rc6-order-count:5/);
+assert.doesNotMatch(withExternal, /--rc6-mobile-order-count/);
+const sixMethods = heroContext.rc6HeroOrderFooter({id: 'six', channels: ['mukkebi', 'ddangyo', 'phone', ...externalMethods]});
+assert.match(sixMethods, /assets\/order-app-icons\/coupang-app-store\.png" alt=""><b>coupang<\/b>/);
+assert.match(sixMethods, /--rc6-order-count:6/);
+assert.equal([...sixMethods.matchAll(/class="rc6-hero-order-method"/g)].length, 6);
+assert.doesNotMatch(css, /--rc6-mobile-order-count/);
 const registeredStore = {id: 'registered', channels: allMethods};
 assert.match(heroContext.rc6HeroOrderFooter(registeredStore), /<b>direct<\/b>.*<b>ondongne<\/b>/);
 assert.equal(heroContext.rc6HeroHasRequiredChannels({channels: []}), false);

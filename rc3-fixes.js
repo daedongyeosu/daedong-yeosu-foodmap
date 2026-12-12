@@ -428,6 +428,17 @@ function rc3StoreOrderDetailsMarkup(store, key) {
       '<span title="' + escapeHtml(line.title) + '">' + escapeHtml(line.text) + '</span>').join('') + '</small>';
 }
 
+function rc3CommunityOrderRoute(store, route) {
+  const details = rc3StoreOrderDetailsMarkup(store, route.key);
+  const markup = routeLink(route, 'local-order-route', details);
+  if (!details || markup.includes(details)) return markup;
+  // An active mobile web view may still have the older two-argument link renderer.
+  const template = document.createElement('template');
+  template.innerHTML = markup;
+  template.content.querySelector("a.detail-route > span")?.insertAdjacentHTML("beforeend", details);
+  return template.innerHTML;
+}
+
 function rc3RouteButton(store, route) {
   if (Object.hasOwn(RC3_EXTERNAL_ORDER_LOGOS, route.key)) {
     const lat = Number.isFinite(Number(store?.lat)) ? String(store.lat) : '';
@@ -929,8 +940,7 @@ function rc3EnhanceStoreDetail(store) {
   const gallery = detail.querySelector('.detail-meta');
   const utilities = [channels.utilities.naverMap].filter(Boolean).map(item => `<a class="detail-quick-link" data-detail-only="${escapeHtml(item.key)}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener"><span class="quick-icon">🗺️</span><span>${escapeHtml(item.name)}</span></a>`).join('');
   const direct = [channels.primaryOrder.directOrder].filter(Boolean).map(route => routeLink(route, 'local-order-route')).join('');
-  const community = [channels.primaryOrder.mukkebi, channels.primaryOrder.ddangyo, channels.primaryOrder.ondongne, channels.primaryOrder.naverOrder].filter(Boolean).map(route =>
-    routeLink(route, 'local-order-route', rc3StoreOrderDetailsMarkup(store, route.key))).join('');
+  const community = [channels.primaryOrder.mukkebi, channels.primaryOrder.ddangyo, channels.primaryOrder.ondongne, channels.primaryOrder.naverOrder].filter(Boolean).map(route => rc3CommunityOrderRoute(store, route)).join('');
   const phoneOrder = channels.primaryOrder.phoneOrder;
   const phone = phoneOrder?.url
     ? routeLink(phoneOrder, 'local-order-route')

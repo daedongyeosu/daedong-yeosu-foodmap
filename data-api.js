@@ -65,6 +65,30 @@
     return publicDeliveryConditionRequests.get(bucket);
   }
 
+  function publicMukkebiStoreId(address) {
+    try {
+      const url = new URL(address);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return '';
+      let ids = [];
+      if (url.hostname === 'live-api.mukkebi.com' && url.pathname === '/web/deep-link/shops/open') {
+        ids = url.searchParams.getAll('shopId');
+      } else if (['mukkebi.com', 'www.mukkebi.com'].includes(url.hostname) && url.pathname === '/shop.php') {
+        ids = url.searchParams.getAll('data');
+      } else if (['mukkebi.com', 'www.mukkebi.com', 'app.mukkebi.com'].includes(url.hostname)) {
+        const match = url.pathname.match(/^\/store\/(\d+)\/?$/u);
+        if (match) ids = [match[1]];
+      }
+      return ids.length === 1 && /^\d{1,15}$/u.test(ids[0]) ? ids[0] : '';
+    } catch { return ''; }
+  }
+
+  function samePublicDeliveryStore(key, verifiedUrl, currentUrl) {
+    if (verifiedUrl && verifiedUrl === currentUrl) return true;
+    if (key !== 'mukkebi') return false;
+    const id = publicMukkebiStoreId(verifiedUrl);
+    return Boolean(id && id === publicMukkebiStoreId(currentUrl));
+  }
+
   function withPublicOrderRoutes(detail) {
     if (!SHOW_DELIVERY_ORDER_DATA) return detail;
     const id = String(detail.id || detail.store_id || '');
@@ -75,7 +99,7 @@
       if (!additions.length && !facts) return detail;
       return {...detail, routes: [...routes, ...additions].map(route => {
         const value = facts?.[route.key];
-        return route.enabled === true && value?.storeUrl === route.url
+        return route.enabled === true && samePublicDeliveryStore(route.key, value?.storeUrl, route.url)
           ? {...route, deliveryConditions: value} : route;
       })};
     });

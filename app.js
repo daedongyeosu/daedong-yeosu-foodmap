@@ -1668,6 +1668,7 @@ function isCustomerUsableExternalRoute(key, value) {
   if (!EXTERNAL_APP_KEYS.includes(key)) return true;
   try {
     const url = new URL(value);
+    if (/\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(url.pathname)) return false;
     const host = url.hostname.toLowerCase();
     const genericHosts = {
       baemin: new Set(['baemin.com', 'www.baemin.com']),

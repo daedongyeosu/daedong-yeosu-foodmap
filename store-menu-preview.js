@@ -21,7 +21,7 @@
   const menuPriceRequests = new Map();
   let activeMenuCardPrices = null;
   const MENU_ORDER_LINK_ROOT = 'data/menu-order-links/';
-  const MENU_ORDER_LINK_VERSION = '20261211-menu-price-order-1-price-backfill';
+  const MENU_ORDER_LINK_VERSION = '20261212-verified-order-links-1';
   const MENU_ORDER_LINK_HOSTS = {
     baemin: ['www.baemin.com', 's.baemin.com'],
     coupang: ['web.coupangeats.com'],

@@ -367,7 +367,7 @@ fxOpenPhoneConfirm = async function rc3OpenPhoneConfirm(id) {
 
 const RC3_EXTERNAL_ORDER_LOGOS = Object.freeze({
   yogiyo: 'assets/order-app-icons/yogiyo.png',
-  coupang: 'assets/order-app-icons/coupang.png',
+  coupang: 'assets/order-app-icons/coupang-app-store.png',
   baemin: 'assets/order-app-icons/baemin.png'
 });
 

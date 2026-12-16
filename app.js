@@ -1288,7 +1288,8 @@ async function resolveDdangyoOriginUrl(routeUrl) {
   } finally { clearTimeout(timer); }
 }
 function ddangyoAndroidIntent(originUrl, routeUrl = '') {
-  const fallback = encodeURIComponent(ddangyoHelpUrl(originUrl, routeUrl));
+  const directMenu = originUrl.includes('&menu_id=') && ddangyoDirectOrigin(routeUrl) === originUrl;
+  const fallback = encodeURIComponent(directMenu ? routeUrl : ddangyoHelpUrl(originUrl, routeUrl));
   return `intent://o2o/deeplink/${originUrl}#Intent;scheme=ddangyo;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${DDANGYO_ANDROID_PACKAGE};S.browser_fallback_url=${fallback};end;`;
 }
 async function openDdangyoRoute(routeUrl) {
@@ -1296,14 +1297,20 @@ async function openDdangyoRoute(routeUrl) {
   if (href === '#') throw new Error('invalid ddangyo route');
   if (!isAndroidBrowser()) { location.assign(href); return; }
   try {
-    const originUrl = await resolveDdangyoOriginUrl(href);
+    // Keep an exact menu tap synchronous, even when browser storage is disabled.
+    const direct = ddangyoDirectOrigin(href);
+    if (direct && direct.includes('&menu_id=')) {
+      location.assign(ddangyoAndroidIntent(direct, href));
+      return;
+    }
+    const originUrl = direct || await resolveDdangyoOriginUrl(href);
     const intent = ddangyoAndroidIntent(originUrl, href);
-    sessionStorage.setItem(DDANGYO_RETRY_INTENT_KEY, intent);
+    try { sessionStorage.setItem(DDANGYO_RETRY_INTENT_KEY, intent); } catch {}
     try { localStorage.setItem(DDANGYO_RETRY_INTENT_KEY, intent); } catch {}
     location.assign(intent);
   } catch (error) {
     console.warn('땡겨요 앱 연결주소를 준비하지 못했습니다.', error);
-    location.assign(ddangyoHelpUrl('', href));
+    location.assign(ddangyoDirectOrigin(href) ? href : ddangyoHelpUrl('', href));
   }
 }
 function handleDdangyoOrderLinkClick(event) {

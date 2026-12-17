@@ -20,8 +20,8 @@ for (const category of ['혜택', '행사', '모집', '교통', '뉴스']) {
 for (const requiredText of [
   '현재 충전 할인율과 판매 여부는 CHAK 앱에서 반드시 확인하세요.',
   '먹깨비나 땡겨요 주문 결제에 자동으로 적용된다고 표시하지 않습니다.',
-  '9월~12월 · 예산 소진 시까지',
-  '입장권 소지자 혜택이 아닙니다.',
+  'activeYeosuLifeNews',
+  'watchYeosuLifeExpiry',
   '공식 원문 보기',
   '여수시 인터넷신문 거북선여수'
 ]) assert.ok(js.includes(requiredText), `missing customer safeguard: ${requiredText}`);

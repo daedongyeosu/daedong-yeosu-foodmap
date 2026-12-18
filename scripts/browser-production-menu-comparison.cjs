@@ -45,6 +45,7 @@ async function run() {
     });
     await context.route('**/api/events', route => route.fulfill({status: 204}));
     await context.addInitScript(() => {
+      localStorage.setItem('daedongMenuPriceNoticeSeenV1', '1');
       if (location.hostname === '127.0.0.1') window.DAEDONG_MENU_COMPARISON_PREVIEW = true;
       sessionStorage.setItem('daedongCommunityIntroPlayedV4', '1');
       sessionStorage.setItem('daedongMukkebiIslandExpoEventSeenSessionV1', '1');

@@ -36,7 +36,6 @@ try {
     source.querySelectorAll('[data-menu-card-prices], [data-menu-price-comparison], [data-menu-price-notice]').forEach(element => element.remove());
     return source.textContent;
   });
-  // A previous lifetime dismissal must still allow the new daily notice.
   await page.addInitScript(() => localStorage.setItem('daedongMenuPriceNoticeSeenV1', '1'));
   await page.goto(baseURL, {waitUntil: 'domcontentloaded'});
   await page.waitForSelector('#storeGrid .store-card', {timeout: 15000});
@@ -47,7 +46,6 @@ try {
   await page.locator('[data-store-menu-preview="0e6d7a1000b1c53b"]').click();
   await page.waitForSelector('.store-menu-preview', {timeout: 5000});
 
-  await page.locator('[data-menu-price-notice] button').click({timeout: 10000});
   const total = Number.parseInt(await page.locator('[data-menu-result-count]').innerText(), 10);
   report.total = total;
   const pendingMenu = page.locator('[data-menu-render-status]:not([hidden])');

@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://daedongmap.com/sitemap.xml
-#DaumWebMasterTool:3bd8d1cb29db0f4c2d544173118359b46cf6ef50eb675f9f357b5fd43aa9b0b5:51hRLgTJBLVdxbR1mhmmuw==
+#DaumWebMasterTool:289df3b8b8dc852083b1e67832ee2cdabf15e77352a05df3310630858d60d70e:51hRLgTJBLVdxbR1mhmmuw==

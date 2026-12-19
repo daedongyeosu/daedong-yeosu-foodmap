@@ -15,6 +15,10 @@ assert.match(home, /<meta name="description" content="여수 음식점의 메뉴
 assert.match(home, /<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">/);
 assert.match(home, /<meta name="googlebot" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">/);
 assert.match(home, /<meta name="Yeti" content="index,follow">/);
+const head = home.slice(0, home.indexOf('</head>'));
+assert.equal(home.split('name="google-adsense-account"').length - 1, 1, '애드센스 소유권 메타 태그는 하나만 필요합니다.');
+assert.ok(head.includes('<meta name="google-adsense-account" content="ca-pub-7063102557424388">'), '운영 도메인 소유권 태그를 확인하세요.');
+assert.doesNotMatch(home, /adsbygoogle|pagead2\.googlesyndication\.com|data-ad-client/i, '소유권 확인에 광고 스크립트를 넣지 않습니다.');
 assert.match(home, /<meta name="google-site-verification" content="zOe2jMBSOTpM42gDQ_GEpuJlYXAoi4xjSE4LT2rjdb0">/);
 assert.match(home, /<meta name="naver-site-verification" content="1653d70cee24450257a5da2a72405e105415af5c">/);
 assert.match(home, /<link rel="canonical" href="https:\/\/daedongmap\.com\/">/);

@@ -31,7 +31,8 @@ for(const edit of [{price:14000},{price:21000},{price:null},{label:'땡겨요'},
 assert.equal(answer([{...row,item:{...item,name:'치킨무 추가'}}]),'');
 const doc=renderMenu(store,[item],'2026-12-20');
 assert(doc.includes('정규 주문시간')&&doc.includes('학동 &amp; 치킨'));
-assert(!doc.includes('s.baemin.com'));
+const origins=new Set([...doc.matchAll(/https?:\/\/[^"'<>\s]+/g)].map(([url])=>new URL(url).origin));
+assert.deepEqual(origins,new Set(['https://daedongmap.com','https://schema.org']));
 assert.equal(renderMenu(store,[item],'2026-12-20',false,true),
   renderMenu({...store,orderFacts:{}},[item],'2026-12-20',false,true));
 const pages=comparisons([store,{...store,id:'abcd1234abcd1235',name:'치킨 두번째'}].map(s=>({store:s,items:[item]})),false);

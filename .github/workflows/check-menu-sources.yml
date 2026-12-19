@@ -1,0 +1,210 @@
+name: Refresh published menu pages
+on:
+  schedule:
+    - cron: '47 */6 * * *'
+  push:
+    branches: [main, agent/menu-local-1218, agent/menu-discovery-1219]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: refresh-search-menus-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  renew-menu-schedule:
+    if: github.repository == 'daedongyeosu/daedong-yeosu-foodmap' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Renew only the active menu workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          const {GITHUB_EVENT_NAME,GITHUB_REPOSITORY,GH_TOKEN}=process.env;
+          // Use the morning run (09:00–14:59 KST) and verify on main pushes.
+          if(GITHUB_EVENT_NAME==='schedule' && new Date().getUTCHours()>=6){
+            console.log('Outside daily renewal window');
+          }else{
+            const file='check-menu-sources.yml';
+            const url='https://api.github.com/repos/'+GITHUB_REPOSITORY+'/actions/workflows/'+file;
+            async function request(method){
+              const write=method==='PUT';
+              const response=await fetch(url+(write?'/enable':''),{
+                method,redirect:'error',signal:AbortSignal.timeout(20000),
+                headers:{Authorization:'Bearer '+GH_TOKEN,Accept:'application/vnd.github+json'}
+              });
+              if(response.status!==(write?204:200))throw Error(method+' HTTP '+response.status);
+              if(write)return;
+              const workflow=await response.json();
+              if(workflow.path!=='.github/workflows/'+file)throw Error('Workflow path mismatch');
+              return workflow.state;
+            }
+            if(await request('GET')==='active'){
+              await request('PUT');
+              if(await request('GET')!=='active')throw Error('Menu workflow inactive after renewal');
+              console.log('Menu schedule renewal confirmed: HTTP 204, active');
+            }else{
+              console.log('Inactive workflow left unchanged');
+            }
+          }
+          NODE
+
+  build-menu-pages:
+    if: github.repository == 'daedongyeosu/daedong-yeosu-foodmap'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      publish: ${{ steps.refresh.outputs.publish == 'true' || steps.proof.outputs.newproof == 'true' }}
+      origin: ${{ steps.refresh.outputs.origin }}
+      revision: ${{ steps.refresh.outputs.revision }}
+      sample: ${{ steps.refresh.outputs.sample }}
+      expected: ${{ steps.refresh.outputs.expected }}
+      map: ${{ steps.refresh.outputs.map }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install mobile browser
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Check refresh rules
+        run: |
+          node server-menu-regression-test.mjs
+          node menu-comparison-regression-test.mjs
+          node menu-discovery-regression-test.mjs
+          node menu-indexnow-regression-test.mjs
+          node scripts/audit-public-repository.mjs
+      - name: Read and validate current public menus
+        id: refresh
+        run: node scripts/refresh-menu-site.mjs
+      - uses: actions/cache@v4
+        if: github.repository == 'daedongyeosu/daedong-yeosu-foodmap' && github.ref == 'refs/heads/main'
+        with:
+          path: ${{ runner.temp }}/indexnow-proof
+          key: matjido-indexnow-proof-v1
+      - name: Add public search verification file to production artifact
+        id: proof
+        if: github.repository == 'daedongyeosu/daedong-yeosu-foodmap' && github.ref == 'refs/heads/main'
+        run: node scripts/notify-menu-search.mjs prepare
+      - name: Upload only the checked website
+        if: github.ref == 'refs/heads/main' && (steps.refresh.outputs.publish == 'true' || steps.proof.outputs.newproof == 'true')
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/menu-site
+          include-hidden-files: true
+          retention-days: 1
+
+  publish-menu-pages:
+    needs: build-menu-pages
+    if: github.ref == 'refs/heads/main' && needs.build-menu-pages.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+      checks: read
+    steps:
+      - name: Check main and its Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for attempt in {1..25}; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA" || exit 1
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[]|select(.name=="deploy" and .conclusion=="success")|.id' | grep -q '[0-9]'; then exit 0; fi
+            sleep 12
+          done
+          exit 1
+      - name: Publish checked artifact from main
+        uses: actions/deploy-pages@v4
+        id: pages
+      - name: Verify published menu, revision and sitemap
+        env:
+          ORIGIN: ${{ needs.build-menu-pages.outputs.origin }}
+          REVISION: ${{ needs.build-menu-pages.outputs.revision }}
+          SAMPLE: ${{ needs.build-menu-pages.outputs.sample }}
+          EXPECTED: ${{ needs.build-menu-pages.outputs.expected }}
+          MAP: ${{ needs.build-menu-pages.outputs.map }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {createHash} from 'node:crypto';
+          import {setTimeout as wait} from 'node:timers/promises';
+          const {ORIGIN,REVISION,SAMPLE,EXPECTED,MAP}=process.env;
+          if (!/^https:\/\/(preview\.)?daedongmap\.com$/.test(ORIGIN)||!/^[0-9a-f]{16}$/.test(SAMPLE)) throw Error('Invalid website');
+          const hash=s=>createHash('sha256').update(s.replace(/\r\n/g,'\n')).digest('hex');
+          async function get(p){
+            const r=await fetch(ORIGIN+p+'?check='+Date.now(),{signal:AbortSignal.timeout(12000),redirect:'error'});
+            if(!r.ok)throw Error('HTTP '+r.status);
+            return r.text();
+          }
+          for(let n=0;n<18;n++){
+            try{
+              const report=JSON.parse(await get('/menus/revision.json'));
+              if(report.revision===REVISION &&
+                 hash(await get('/compare/'))===report.comparison['compare/'].hash &&
+                 hash(await get('/compare/chicken/'))===report.comparison['compare/chicken/'].hash &&
+                 hash(await get('/menus/'+SAMPLE+'/'))===EXPECTED &&
+                 hash(await get('/sitemap.xml'))===MAP){
+                console.log('Published revision verified',REVISION);process.exit(0);
+              }
+            }catch(e){console.warn(e.message)}
+            await wait(10000);
+          }
+          throw Error('Published revision did not match');
+          NODE
+
+  notify-search:
+    needs: [build-menu-pages, publish-menu-pages]
+    if: >-
+      always() && !cancelled() && github.repository == 'daedongyeosu/daedong-yeosu-foodmap' && github.ref == 'refs/heads/main' &&
+      needs.build-menu-pages.result == 'success' &&
+      (needs.publish-menu-pages.result == 'success' ||
+      (needs.publish-menu-pages.result == 'skipped' && needs.build-menu-pages.outputs.publish == 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/notify-menu-search.mjs
+            scripts/menu-revision.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/indexnow-proof
+          key: matjido-indexnow-proof-v1
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/last-accepted.json
+          key: matjido-indexnow-sent-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: matjido-indexnow-sent-v1-
+      - name: Submit changed public URLs after checking production
+        id: submit
+        env:
+          EXPECTED_REVISION: ${{ needs.build-menu-pages.outputs.revision }}
+        run: node scripts/notify-menu-search.mjs notify
+      - uses: actions/cache/save@v4
+        if: steps.submit.outputs.accepted == 'true'
+        with:
+          path: ${{ runner.temp }}/last-accepted.json
+          key: matjido-indexnow-sent-v1-${{ github.run_id }}-${{ github.run_attempt }}

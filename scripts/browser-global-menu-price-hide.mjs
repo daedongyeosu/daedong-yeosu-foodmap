@@ -46,6 +46,13 @@ try {
   await page.locator('[data-store-menu-preview="0e6d7a1000b1c53b"]').click();
   await page.waitForSelector('.store-menu-preview', {timeout: 5000});
 
+  // Local privacy checks run without comparison UI. On the public site
+  // exercise the daily notice even with a previous lifetime dismissal.
+  const dailyNotice = page.locator('[data-menu-price-notice]');
+  if (await dailyNotice.count()) {
+    await dailyNotice.getByRole('button', {name: '확인'}).click({timeout: 10000});
+    await dailyNotice.waitFor({state: 'hidden', timeout: 5000});
+  }
   const total = Number.parseInt(await page.locator('[data-menu-result-count]').innerText(), 10);
   report.total = total;
   const pendingMenu = page.locator('[data-menu-render-status]:not([hidden])');

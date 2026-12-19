@@ -45,6 +45,7 @@ async function run() {
     });
     await context.route('**/api/events', route => route.fulfill({status: 204}));
     await context.addInitScript(() => {
+      localStorage.setItem('daedongMenuPriceNoticeSeenV1', '1');
       if (location.hostname === '127.0.0.1') window.DAEDONG_MENU_COMPARISON_PREVIEW = true;
       sessionStorage.setItem('daedongCommunityIntroPlayedV4', '1');
       sessionStorage.setItem('daedongMukkebiIslandExpoEventSeenSessionV1', '1');
@@ -70,9 +71,9 @@ async function run() {
     await single.getByText('배달 최소 17,000원').waitFor({timeout: 20000});
     await single.getByText('영업시간 기록 10:00~익일 03:00').waitFor({timeout: 10000});
     await page.locator('[data-store-menu-preview="' + store + '"]').first().click();
-    const notice = page.getByRole('dialog', {name: '메뉴 가격 안내'});
+    const notice = page.getByRole('dialog', {name: '메뉴 가격과 배달 안내'});
     await notice.waitFor({timeout: 10000});
-    assert.match(await notice.innerText(), /주문앱별 메뉴 가격을 계속 업데이트하고 있어요/u);
+    assert.match(await notice.innerText(), /주문앱별 메뉴 가격과 배달비, 최소주문금액, 영업시간을 계속 업데이트하고 있어요/u);
     await notice.getByRole('button', {name: '확인'}).tap();
     await page.locator('[data-menu-search]').first().fill('과일눈꽃빙수');
     const product = page.locator('[data-menu-select][data-menu-id="yogiyo-' + store + '-1"]');
@@ -90,6 +91,8 @@ async function run() {
     await menuEntry.first().click({timeout: 30000});
     await page.locator('[data-menu-search]').first().fill('쇠고기야채죽');
     await page.locator('[data-menu-select][data-menu-id="ddangyo-1279791-30000014"]').click();
+    assert.equal(await notice.isVisible(), false, '같은 날 두 번째 가게에서 팝업이 반복되지 않음');
+    assert.match(await page.locator('.menu-price-heading').first().innerText(), /가격·배달 조건 업데이트 중/u);
     const direct = page.locator('[data-menu-order-sheet]:not([hidden]) [data-menu-price-app="coupang"]');
     try {
       await direct.getByText('14,000원').waitFor({timeout: 8000});

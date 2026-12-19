@@ -41,7 +41,7 @@ assert.match(robots, /^Sitemap: https:\/\/daedongmap\.com\/sitemap\.xml$/m);
 assert.doesNotMatch(robots, /^Disallow: \/s\/$/m);
 assert.doesNotMatch(robots, /^Disallow: \/m\/$/m);
 
-assert.match(sitemap, /<loc>https:\/\/daedongmap\.com\/<\/loc><lastmod>2026-10-02<\/lastmod>/);
+assert.match(sitemap, /<loc>https:\/\/daedongmap\.com\/<\/loc><lastmod>2026-12-19<\/lastmod>/);
 assert.match(sitemap, /<loc>https:\/\/daedongmap\.com\/delivery\/<\/loc><lastmod>2026-10-02<\/lastmod>/);
 assert.match(sitemap, /<loc>https:\/\/daedongmap\.com\/guide\/<\/loc>/);
 assert.match(sitemap, /<loc>https:\/\/daedongmap\.com\/privacy\/<\/loc>/);

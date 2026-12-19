@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://daedongmap.com/sitemap.xml
+#DaumWebMasterTool:289df3b8b8dc852083b1e67832ee2cdabf15e77352a05df3310630858d60d70e:51hRLgTJBLVdxbR1mhmmuw==

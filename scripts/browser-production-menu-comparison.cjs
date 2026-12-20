@@ -82,8 +82,10 @@ async function run() {
     const price = page.locator('[data-menu-order-sheet]:not([hidden]) [data-menu-price-app="yogiyo"]');
     await price.getByText('17,500원').waitFor({timeout: 10000});
     assert.equal(await price.getAttribute('href'), 'https://ws.yogiyo.co.kr/ic5uh1');
-    assert.match(await price.innerText(), /가게에서 메뉴 선택/u);
-    assert.match(await price.innerText(), /2026.*8.*11.*확인/u);
+    assert.equal(await price.locator('.mt-target').innerText(), '가게 보기 ›');
+    const card = page.locator('.mt-card').filter({has: page.locator('[data-menu-price-app="yogiyo"]')});
+    assert.match(await card.locator('.mt-stamp').innerText(), /가격 확인 2026.*8.*11/u);
+    assert.equal(await card.getByRole('button',{name:'요기요 가격·배달비 오류 신고'}).count(), 1);
 
     const bonjuk = 'ba870ddfedb99508';
     await page.goto(origin + '/?store=' + bonjuk, {waitUntil: 'domcontentloaded'});
@@ -92,7 +94,9 @@ async function run() {
     await page.locator('[data-menu-search]').first().fill('쇠고기야채죽');
     await page.locator('[data-menu-select][data-menu-id="ddangyo-1279791-30000014"]').click();
     assert.equal(await notice.isVisible(), false, '같은 날 두 번째 가게에서 팝업이 반복되지 않음');
-    assert.match(await page.locator('.menu-price-heading').first().innerText(), /가격·배달 조건 업데이트 중/u);
+    const noticeText = page.locator('.mt-notice').first();
+    assert.equal(await noticeText.getAttribute('title'), '가격·배달 조건 업데이트 중');
+    assert.match(await noticeText.innerText(), /표시된 금액은 예상 금액입니다.*실제 결제금액은 주문앱에서 확인해 주세요/su);
     const direct = page.locator('[data-menu-order-sheet]:not([hidden]) [data-menu-price-app="coupang"]');
     try {
       await direct.getByText('14,000원').waitFor({timeout: 8000});
@@ -111,7 +115,8 @@ async function run() {
       throw error;
     }
     assert.equal(new URL(await direct.getAttribute('href')).searchParams.get('dishId'), '86579680');
-    assert.match(await direct.innerText(), /메뉴 상세로 이동/u);
+    assert.equal(await direct.locator('.mt-target').innerText(), '메뉴 보기 ›');
+    assert.doesNotMatch(await direct.innerText(), /와우회원|와우 무료배달/u);
     assert.deepEqual(errors, []);
     console.log('PASS production 390×844: release marker, existing services, confirmed store and menu price, conditions and price notice');
   } finally {

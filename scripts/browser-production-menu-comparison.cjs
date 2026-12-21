@@ -96,7 +96,14 @@ async function run() {
     assert.equal(await notice.isVisible(), false, '같은 날 두 번째 가게에서 팝업이 반복되지 않음');
     const noticeText = page.locator('.mt-notice').first();
     assert.equal(await noticeText.getAttribute('title'), '가격·배달 조건 업데이트 중');
-    assert.match(await noticeText.innerText(), /표시된 금액은 예상 금액입니다.*실제 결제금액은 주문앱에서 확인해 주세요/su);
+    assert.deepEqual(await noticeText.locator(':scope > *').allInnerTexts(), [
+      '선택한 수량을 기준으로 예상 금액을 비교합니다.',
+      '주문앱에서 수량을 다시 선택해 주세요.',
+      '실제 결제금액은 주문앱에서 확인해 주세요.'
+    ]);
+    const quantity = page.getByRole('group', {name: '비교 수량'});
+    assert.equal(await quantity.locator('span').first().innerText(), '비교 수량');
+    assert.equal(await quantity.getAttribute('aria-describedby'), await noticeText.locator('strong').getAttribute('id'));
     const direct = page.locator('[data-menu-order-sheet]:not([hidden]) [data-menu-price-app="coupang"]');
     try {
       await direct.getByText('14,000원').waitFor({timeout: 8000});

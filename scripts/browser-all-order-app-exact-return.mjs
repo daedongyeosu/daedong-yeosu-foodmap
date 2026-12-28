@@ -194,15 +194,19 @@ try {
   await check(Promise.resolve(afterDepartureBounce.returnStateKept), '출발 중 blur→focus 튐에서 복귀표를 소비하지 않음');
   await check(Promise.resolve(afterDepartureBounce.correctApp), '출발 중 가짜 focus에서 배달의민족 목록 유지');
 
-  await lifecyclePage.evaluate(async () => {
-    let hidden = true;
-    Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden});
-    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => hidden ? 'hidden' : 'visible'});
+  // Keep the simulated background interval on the driver. An in-page Promise can
+  // disappear during the visibility transition before the next assertion runs.
+  const setLifecycleHidden = hidden => lifecyclePage.evaluate(value => {
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => value});
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => value ? 'hidden' : 'visible'});
     document.dispatchEvent(new Event('visibilitychange'));
-    await new Promise(resolve => setTimeout(resolve, 30));
-    hidden = false;
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
+  }, hidden);
+  await setLifecycleHidden(true);
+  await lifecyclePage.waitForTimeout(30);
+  await setLifecycleHidden(false);
+  await lifecyclePage.waitForFunction(() => document.visibilityState === 'visible' &&
+    window.__departureLifecycleLaunches?.length === 1 &&
+    document.querySelector('#modal:not([hidden])')?.dataset.appBrowserKey === 'baemin', null, {timeout: 5000});
   const afterConfirmedReturn = await lifecyclePage.evaluate(storeId => ({
     correctApp: document.querySelector('#modal:not([hidden])')?.dataset.appBrowserKey === 'baemin',
     sameStorePresent: Boolean(document.querySelector(`[data-app-store-order="${CSS.escape(storeId)}"]`)),

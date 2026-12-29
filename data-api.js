@@ -94,6 +94,41 @@
     return Boolean(id && id === publicMukkebiStoreId(currentUrl));
   }
 
+  // Rotating share keys can refer to the same branch. Reuse only its hours.
+  function mergedOrderHours(primary, route) {
+    const key = route.key;
+    if (route.enabled === false || route.deliveryConditions?.weekly ||
+        route.deliveryConditions?.publishedHours) return route;
+    const source = primary?.routes?.find(r => r.key === key && r.enabled !== false);
+    const facts = source?.deliveryConditions;
+    if (!facts?.weekly && !facts?.publishedHours) return route;
+    if (!samePublicDeliveryStore(key, source.url, route.url) &&
+        !sharedCoupangHours(key, {...facts, storeUrl:source.url}, route.url)) return route;
+    const {weekly, weeklyCheckedAt, closedSundays, publishedHours, publishedHoursCheckedAt} = facts;
+    return {...route, deliveryConditions: {...route.deliveryConditions,
+      weekly, weeklyCheckedAt, closedSundays, publishedHours, publishedHoursCheckedAt}};
+  }
+
+  function sharedCoupangHours(key, facts, currentUrl) {
+    if (key !== 'coupang' || !facts?.weekly || !facts.weeklyCheckedAt) return null;
+    function storeId(value) {
+      try {
+        const u = new URL(value);
+        const ids = u.searchParams.getAll('storeId');
+        if (u.origin !== 'https://web.coupangeats.com' || u.pathname !== '/share' ||
+            u.username || u.password || u.hash || ids.length !== 1 || !/^[1-9]\d{0,14}$/.test(ids[0])) return '';
+        for (const param of u.searchParams.keys()) {
+          if (!['storeId', 'dishId', 'key'].includes(param) || u.searchParams.getAll(param).length !== 1) return '';
+        }
+        return u.searchParams.get('dishId') ? '' : ids[0];
+      } catch { return ''; }
+    }
+    const id = storeId(facts.storeUrl);
+    if (!id || id !== storeId(currentUrl)) return null;
+    return {weekly: facts.weekly, weeklyCheckedAt: facts.weeklyCheckedAt};
+  }
+
+
   function withPublicOrderRoutes(detail) {
     if (!SHOW_DELIVERY_ORDER_DATA) return detail;
     const id = String(detail.id || detail.store_id || '');
@@ -104,8 +139,10 @@
       if (!additions.length && !facts) return detail;
       return {...detail, routes: [...routes, ...additions].map(route => {
         const value = facts?.[route.key];
-        return route.enabled === true && samePublicDeliveryStore(route.key, value?.storeUrl, route.url)
-          ? {...route, deliveryConditions: value} : route;
+        if (route.enabled !== true) return route;
+        if (samePublicDeliveryStore(route.key, value?.storeUrl, route.url)) return {...route, deliveryConditions: value};
+        const hours = sharedCoupangHours(route.key, value, route.url);
+        return hours ? {...route, deliveryConditions: hours} : route;
       })};
     });
   }
@@ -609,6 +646,7 @@
     isCustomerHiddenStoreId,
     isDirectOrderStoreId,
     excludedAliasRoute,
+    mergedOrderHours,
     catalogBootstrap,
     catalog,
     services,

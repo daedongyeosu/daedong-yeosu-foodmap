@@ -84,7 +84,12 @@ async function run() {
     assert.equal(await price.getAttribute('href'), 'https://ws.yogiyo.co.kr/ic5uh1');
     assert.equal(await price.locator('.mt-target').innerText(), '가게 보기 ›');
     const card = page.locator('.mt-card').filter({has: page.locator('[data-menu-price-app="yogiyo"]')});
-    assert.match(await card.locator('.mt-stamp').innerText(), /가격 확인 2026.*8.*11/u);
+    assert.match(await price.getAttribute('data-checked'), /2026.*8.*11.*확인/u);
+    assert.doesNotMatch(await card.innerText(), /가격 확인|20\d{2}[-.]\s*\d{1,2}[-.]\s*\d{1,2}/u);
+    const terms = card.locator('[data-menu-order-conditions]');
+    assert.equal(await terms.isVisible(), true);
+    assert.match(await terms.innerText(), /최소주문 17,000원/u);
+    assert.match(await terms.innerText(), /영업시간 기록 10:00~익일 03:00/u);
     assert.equal(await card.getByRole('button',{name:'요기요 가격·배달비 오류 신고'}).count(), 1);
 
     const bonjuk = 'ba870ddfedb99508';

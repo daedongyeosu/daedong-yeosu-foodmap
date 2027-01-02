@@ -1865,6 +1865,7 @@
           ? q.reason : o.amount?.endsWith('부터') ? '옵션에 따라 달라져요' : '';
         line.textContent = [!minimum && terms.minimum,includeFee ? summary.note : foodNote].filter(Boolean).join('\n');
       });
+      globalThis.daedongSearchPath?.compare(container,storeId,offers,quotes);
     }
     function change(delta) {
       editor.reset();
@@ -2730,6 +2731,7 @@
         (item.__sourceIds || [item.id]).map(id => [String(id || ''), item])
       )));
       overlay.innerHTML = previewMarkup(activeMenu, store);
+      globalThis.daedongSearchPath?.opened(storeId);
       const preview = overlay.querySelector('.store-menu-preview');
       if (SHOW_MENU_PRICE_COMPARISON) loadMenuCardPrices(preview, store, activeMenu, reviewed);
       const scrollRoot = overlay.querySelector('.store-menu-scroll');

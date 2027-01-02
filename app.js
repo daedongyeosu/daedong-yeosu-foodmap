@@ -1141,6 +1141,7 @@ function trackAnalyticsRouteClick(event) {
   const store = analyticsStoreForElement(route);
   const menuSurface = route.dataset.menuStickyOrder || route.dataset.menuStickyExternal ? 'menu_sticky'
     : route.dataset.menuOrder || route.dataset.menuExternalKey ? 'menu_sheet' : '';
+  globalThis.daedongSearchPath?.order(store.storeId, channel);
   sendAnalyticsEvent(['naver', 'chak'].includes(channel) ? 'utility_click' : 'order_click', {
     ...store,
     channel,
@@ -1535,6 +1536,7 @@ function ddangyoAndroidIntent(originUrl, routeUrl = '') {
   return `intent://o2o/deeplink/${originUrl}#Intent;scheme=ddangyo;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${DDANGYO_ANDROID_PACKAGE};S.browser_fallback_url=${fallback};end;`;
 }
 async function openDdangyoRoute(routeUrl) {
+  const onLinkFailure = globalThis.daedongSearchPath?.onFailure('ddangyo');
   const href = safeHref(routeUrl);
   if (href === '#') throw new Error('invalid ddangyo route');
   if (!isAndroidBrowser()) { location.assign(href); return; }
@@ -1552,6 +1554,7 @@ async function openDdangyoRoute(routeUrl) {
     location.assign(intent);
   } catch (error) {
     console.warn('땡겨요 앱 연결주소를 준비하지 못했습니다.', error);
+    onLinkFailure?.();
     location.assign(ddangyoDirectOrigin(href) ? href : ddangyoHelpUrl('', href));
   }
 }
@@ -1714,7 +1717,8 @@ async function launchMobileRoute(key, href) {
     await openDdangyoRoute(href);
     return;
   }
-  window.location.assign(androidPackageIntent(key, href) || href);
+  try { window.location.assign(androidPackageIntent(key, href) || href); }
+  catch (error) { globalThis.daedongSearchPath?.onFailure(key)?.(); throw error; }
 }
 window.daedongLaunchMobileRoute = launchMobileRoute;
 function isKakaoInAppBrowser() { return /KAKAOTALK/i.test(String(navigator.userAgent || '')); }
@@ -3235,6 +3239,7 @@ async function openStore(store) {
   openModal(`<article class="store-detail store-detail-loading" data-store-id="${escapeHtml(store.id)}" aria-busy="true"><h2 id="modalTitle">${escapeHtml(store.name)}</h2>${loadingPhotoMarkup}<div class="store-detail-skeleton" role="status" aria-live="polite"><span class="store-detail-skeleton-line is-wide"></span><span class="store-detail-skeleton-line"></span><span class="store-detail-skeleton-button"></span><span class="store-detail-skeleton-button"></span><b>가게 정보를 불러오는 중입니다…</b></div></article>`);
   $('#modal').dataset.activeStoreId = store.id;
   sendAnalyticsEvent('store_open', {storeId: store.id, storeName: store.name, surface: 'store_detail'});
+  globalThis.daedongSearchPath?.opened(store.id);
   if (!loadingPhoto && store.hasMenu === true) {
     void loadMenuPhotoFallbacks(store).then(() => recoverVisibleDetailPhoto(store));
   }
